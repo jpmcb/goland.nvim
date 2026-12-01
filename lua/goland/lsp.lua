@@ -1,0 +1,288 @@
+--- Wiring between Neovim's LSP client and the GoLand server launcher.
+---
+--- The launch recipe mirrors the VS Code extension:
+---
+---   bin/lsp-router --server-launcher bin/intellij-server -- --eula <hash>
+---
+--- `lsp-router` speaks LSP on stdio and attaches to (or starts) one shared server per workspace,
+--- which it identifies by the `workspaceId` initialization option. A buffer outside any project
+--- gets a private `intellij-server --stdio` instead.
+local Bundle = require('goland.bundle')
+local Config = require('goland.config')
+local Eula = require('goland.eula')
+local Log = require('goland.log')
+local Util = require('goland.util')
+
+local M = {}
+
+--- The name of the client, and of the `vim.lsp.config()` entry it is built from.
+M.client_name = 'goland'
+
+--- The package name of the VS Code extension, which names the workspace for the router.
+local PRODUCT = 'goland-server'
+
+--- The server exits with this when its build expired or its license does not cover it.
+local LICENSING_EXIT_CODE = 7
+
+--- Inherited values would bypass the options below, and the launcher's debug log would go to
+--- stdout, which is the protocol channel.
+local CLEARED_ENV = { 'IJ_LAUNCHER_DEBUG', 'INTELLIJ_DATA_SHARING', 'INTELLIJ_REGION' }
+
+--- Values the server uses to pick the build target of the code it analyzes.
+local BUILD_TARGET_ENV = { 'GOOS', 'GOARCH', 'CGO_ENABLED', 'GOFLAGS' }
+
+--- The server's own language ids differ from Neovim's filetypes for the module files.
+local LANGUAGE_IDS = { gomod = 'go.mod', gowork = 'go.work' }
+
+local STOP_REQUEST_TIMEOUT_MS = 10000
+local STOP_TIMEOUT_MS = 30000
+local STOP_POLL_INTERVAL_MS = 200
+
+---@param options Goland.Config
+---@return table<string, string>
+local function server_env(options)
+  local env = {}
+  if options.region then env.INTELLIJ_REGION = options.region end
+  if options.data_sharing ~= 'none' then env.INTELLIJ_DATA_SHARING = options.data_sharing end
+  if #options.jvm_args > 0 then
+    local extra = table.concat(vim.tbl_map(Util.shell_quote, options.jvm_args), ' ')
+    local inherited = vim.env.IJ_JAVA_OPTIONS
+    env.IJ_JAVA_OPTIONS = inherited and inherited ~= '' and (inherited .. ' ' .. extra) or extra
+  end
+  return env
+end
+
+--- Runs `fn` with `names` removed from the environment, restoring them afterwards.
+---
+--- `vim.system` merges `env` over Neovim's own environment and cannot remove a variable, so the
+--- ones to drop are unset around the spawn. The spawn is synchronous, so nothing observes the gap.
+---@param names string[]
+---@param fn fun():any
+---@return any
+local function without_env(names, fn)
+  local hidden = {}
+  for _, name in ipairs(names) do
+    hidden[name] = vim.env[name]
+    vim.env[name] = nil
+  end
+  local ok, result = pcall(fn)
+  for name, value in pairs(hidden) do
+    vim.env[name] = value
+  end
+  if not ok then error(result, 0) end
+  return result
+end
+
+--- The environment of the current build target, as the server expects it.
+---@return table<string, string>
+local function client_env()
+  local env = vim.empty_dict()
+  for _, name in ipairs(BUILD_TARGET_ENV) do
+    if vim.env[name] then env[name] = vim.env[name] end
+  end
+  return env
+end
+
+--- `init_options` of the LSP config. Absent options are omitted rather than encoded as null.
+---@param options Goland.Config
+---@return table
+local function initialization_options(options)
+  local init = {
+    -- Quick-fixes arrive as commands the server performs when asked, instead of precomputed edits.
+    lazyIntentions = true,
+    importInspectionProfile = true,
+    goBuildTarget = {
+      buildFlags = options.build_flags,
+      buildTags = options.build_tags,
+      clientEnv = client_env(),
+    },
+  }
+  if options.goroot then init.goSdkRoot = vim.fs.normalize(options.goroot) end
+  return init
+end
+
+--- `cmd` of the LSP config: starts the router for a project, or a private server without one.
+---@param dispatchers vim.lsp.rpc.Dispatchers
+---@param config vim.lsp.ClientConfig
+---@return vim.lsp.rpc.PublicClient
+local function spawn(dispatchers, config)
+  local options = Config.get()
+  local launcher = Bundle.launcher(options.server_path)
+  if not launcher then error('goland.nvim: no language server is installed', 0) end
+
+  local _, hash = Eula.accepted(Bundle.server_dir(launcher))
+  local root_dir = config and config.root_dir
+  local router = root_dir and Bundle.router(launcher)
+  local argv = router and { router, '--server-launcher', launcher, '--' } or { launcher, '--stdio' }
+  if hash then vim.list_extend(argv, { '--eula', hash }) end
+
+  return without_env(CLEARED_ENV, function()
+    return vim.lsp.rpc.start(argv, dispatchers, { cwd = root_dir, env = server_env(options) })
+  end)
+end
+
+--- Names the workspace for the router.
+---
+--- The product suffix keeps it apart from another JetBrains server (Java, Kotlin) that serves the
+--- same folder.
+---@param params vim.lsp.InitializeParams
+---@param config vim.lsp.ClientConfig
+local function before_init(params, config)
+  if not config.root_dir then return end
+  params.initializationOptions = params.initializationOptions or {}
+  local root = config.root_dir:gsub('(.)[\\/]+$', '%1')
+  params.initializationOptions.workspaceId = root .. '#' .. PRODUCT
+end
+
+---@param params table
+local function import_log(_, params)
+  if type(params) ~= 'table' then return end
+  Log.append(params.message)
+  if params.failed then
+    Util.notify(('%s import failed, see :GolandLog'):format(params.tool or 'project'), vim.log.levels.ERROR)
+  end
+end
+
+---@param params any
+local function build_output(_, params)
+  if type(params) ~= 'table' then return end
+  Log.append(params.text or params.message or params.output)
+end
+
+---@param params any
+local function copy_to_clipboard(_, params)
+  if type(params) ~= 'table' then return end
+  Util.copy_to_clipboard(params.content)
+end
+
+---@type table<string, fun(err: any, params: any)>
+local handlers = {
+  ['intellij/importLog'] = import_log,
+  ['intellij/buildOutput'] = build_output,
+  ['intellij/copyToClipboard'] = copy_to_clipboard,
+  ['intellij/workspaceImportState'] = function(_, params)
+    vim.api.nvim_exec_autocmds('User', { pattern = 'GolandImport', data = params })
+  end,
+  -- The server sends this repeatedly; the default handler would only fill the LSP log.
+  ['intellij/workspaceImportStatus'] = function() end,
+}
+
+---@param code integer
+local function on_exit(code)
+  if code ~= LICENSING_EXIT_CODE then return end
+  vim.schedule(function()
+    Util.notify(
+      'the server stopped over a licensing problem. A preview build expires 30 days after its '
+        .. 'release: run :GolandInstall to get the latest one.',
+      vim.log.levels.ERROR
+    )
+  end)
+end
+
+--- The complete `vim.lsp.config()` entry, with `options.lsp` merged over it.
+---@return vim.lsp.ClientConfig
+function M.config()
+  local options = Config.get()
+  local config = {
+    cmd = spawn,
+    filetypes = options.filetypes,
+    -- The server imports every module under the root, so the root is the checkout rather than
+    -- the nearest go.mod, as a folder opened in VS Code would be.
+    root_markers = { 'go.work', '.git', 'go.mod' },
+    get_language_id = function(_, filetype)
+      return LANGUAGE_IDS[filetype] or filetype
+    end,
+    init_options = initialization_options(options),
+    capabilities = { experimental = { copyToClipboard = true } },
+    before_init = before_init,
+    handlers = handlers,
+    on_exit = on_exit,
+  }
+  return vim.tbl_deep_extend('force', config, options.lsp)
+end
+
+--- Registers the config and enables the client for Go buffers.
+function M.start()
+  vim.lsp.config(M.client_name, M.config())
+  vim.lsp.enable(M.client_name)
+end
+
+---@param pid integer
+---@return boolean
+local function is_alive(pid)
+  local ok, _, err = vim.uv.kill(pid, 0)
+  return ok == 0 or (err ~= nil and err ~= 'ESRCH')
+end
+
+--- Waits until every server pid is gone, then calls `done`. Polling stops at `STOP_TIMEOUT_MS`.
+---@param pids integer[]
+---@param done fun()
+local function wait_for_exit(pids, done)
+  if #pids == 0 then return done() end
+  local deadline = vim.uv.now() + STOP_TIMEOUT_MS
+  local timer = assert(vim.uv.new_timer())
+  timer:start(
+    STOP_POLL_INTERVAL_MS,
+    STOP_POLL_INTERVAL_MS,
+    vim.schedule_wrap(function()
+      for index = #pids, 1, -1 do
+        if not is_alive(pids[index]) then table.remove(pids, index) end
+      end
+      if #pids > 0 and vim.uv.now() < deadline then return end
+      timer:stop()
+      timer:close()
+      done()
+    end)
+  )
+end
+
+--- Stops this editor's clients and the shared servers behind them, then calls `done`.
+---
+--- Stopping a client only ends its session: the daemon the router started keeps running for other
+--- editors and holds the workspace index. `intellij/stopServer` makes it exit and answers with its
+--- pid, whose exit is awaited so a new server can take the index.
+---@param done? fun()
+function M.stop(done)
+  local clients = vim.lsp.get_clients({ name = M.client_name })
+  local pids = {}
+  local pending = #clients
+  local finished = false
+
+  local function wait()
+    -- Only now: disabling stops the clients, and they had to carry the stop request first.
+    vim.lsp.enable(M.client_name, false)
+    wait_for_exit(pids, function()
+      if finished then return end
+      finished = true
+      if done then done() end
+    end)
+  end
+
+  local function client_done(pid)
+    if type(pid) == 'number' and pid > 0 then pids[#pids + 1] = pid end
+    pending = pending - 1
+    if pending == 0 then wait() end
+  end
+
+  if pending == 0 then return wait() end
+  for _, client in ipairs(clients) do
+    local answered = false
+    local function finish(pid)
+      if answered then return end
+      answered = true
+      pcall(client.stop, client)
+      client_done(pid)
+    end
+    local sent = client.initialized
+      and client:request('intellij/stopServer', nil, function(_, result)
+        finish(type(result) == 'table' and result.pid or nil)
+      end)
+    if sent then
+      vim.defer_fn(finish, STOP_REQUEST_TIMEOUT_MS)
+    else
+      finish()
+    end
+  end
+end
+
+return M

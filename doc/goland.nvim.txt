@@ -1,0 +1,266 @@
+*goland.nvim.txt*                                             goland.nvim docs
+
+Runs JetBrains' GoLand language server, the engine behind the Go by GoLand
+<https://blog.jetbrains.com/go/2026/11/25/go-by-goland-public-preview/>
+extension for VS Code and Cursor, under Neovim's built-in LSP client.
+
+This is an unofficial plugin and is not affiliated with JetBrains.
+
+==============================================================================
+Table of Contents                              *goland.nvim-table-of-contents*
+
+1. Status                                                 |goland.nvim-status|
+2. Features                                             |goland.nvim-features|
+3. Requirements                                     |goland.nvim-requirements|
+4. Installation                                     |goland.nvim-installation|
+5. Configuration                                   |goland.nvim-configuration|
+6. Commands                                             |goland.nvim-commands|
+7. License agreement                           |goland.nvim-license-agreement|
+8. Updating                                             |goland.nvim-updating|
+9. How it works                                     |goland.nvim-how-it-works|
+10. Troubleshooting                              |goland.nvim-troubleshooting|
+11. Development                                      |goland.nvim-development|
+12. Related                                              |goland.nvim-related|
+
+==============================================================================
+1. Status                                                 *goland.nvim-status*
+
+Proof of concept.
+
+- The installer (download, checksum, unpack) and the license gate are tested.
+- The pure Lua modules have unit tests that need neither a server nor the
+  network. A live LSP session has **not** been verified yet; run the smoke
+  test |goland.nvim-development| to check it on your machine.
+- Debugging through `nvim-dap` and the test runner are not wired up.
+- Only macOS and Linux are handled.
+
+==============================================================================
+2. Features                                             *goland.nvim-features*
+
+- Downloads the server that JetBrains publishes for your platform and verifies
+  its checksum. Nothing from JetBrains is bundled with this plugin.
+- Starts it through `vim.lsp.config()` and `vim.lsp.enable()`, so every
+  built-in LSP mapping and any completion plugin works as with other servers.
+- Editors opened on the same project share one server, through the
+  `lsp-router` that ships with it.
+- Shows the JetBrains license agreement and starts nothing until you accept
+  it.
+- `:GolandInstall` moves to the latest build, which the preview needs every
+  month.
+- `:checkhealth goland` reports the bundle, the agreement and the running
+  clients.
+
+==============================================================================
+3. Requirements                                     *goland.nvim-requirements*
+
+- Neovim 0.11 or newer
+- `curl` and `tar`, plus `unzip` on Linux
+- `shasum` or `sha256sum`
+- Go <https://go.dev/dl/>, with `go` on your `PATH`
+- About 800 MB of disk space for the server and 2 GB of free memory while it
+  runs
+
+==============================================================================
+4. Installation                                     *goland.nvim-installation*
+
+With lazy.nvim <https://github.com/folke/lazy.nvim>:
+
+>lua
+    {
+      "jpmcb/goland.nvim",
+      lazy = false,
+      opts = {},
+    }
+<
+
+Without a plugin manager, put the plugin on your `runtimepath` and call
+`setup()`:
+
+>lua
+    require("goland").setup({})
+<
+
+On first start the plugin downloads the server (about 280 MB) into
+`stdpath("data")/goland`. It then asks you to run `:GolandEula`. Read the
+agreement and press `a` to accept it. The server starts once you open a Go
+file inside a project.
+
+Disable `gopls` for Go buffers first. Two language servers on one buffer
+answer everything twice, and the plugin warns when it sees both attached.
+
+>lua
+    vim.lsp.enable("gopls", false)
+<
+
+==============================================================================
+5. Configuration                                   *goland.nvim-configuration*
+
+Every option with its default:
+
+>lua
+    require("goland").setup({
+      -- a bundle directory or its bin/intellij-server; nil uses the downloaded one
+      server_path = nil,
+      -- download the server on first start when server_path is unset
+      auto_install = true,
+      -- africa|americas|apac|china|europe|middle_east|oceania; nil sends none
+      region = nil,
+      -- usage statistics sent to JetBrains: "full"|"anonymous"|"none"
+      data_sharing = "none",
+      -- extra JVM options for the server, e.g. { "-Xmx4g" }
+      jvm_args = {},
+      -- Go SDK to analyze with; nil lets the server find `go` on PATH
+      goroot = nil,
+      -- e.g. "integration,linux"
+      build_tags = nil,
+      -- e.g. { "-tags=integration" }; only -tags is read
+      build_flags = nil,
+      filetypes = { "go", "gomod", "gowork" },
+      -- merged over the generated vim.lsp.config
+      lsp = {},
+    })
+<
+
+The workspace root is the first of `go.work`, `.git` and `go.mod` found above
+the file. The server imports every Go module under that root, as it does for a
+folder opened in VS Code. To root at the nearest module instead:
+
+>lua
+    opts = {
+      lsp = { root_markers = { "go.work", "go.mod" } },
+    }
+<
+
+`lsp` takes any `vim.lsp.config()` field, such as `on_attach`, `capabilities`
+or `settings`.
+
+==============================================================================
+6. Commands                                             *goland.nvim-commands*
+
+:GolandInstall                                                *:GolandInstall*
+    Install the server, or update to the latest build and restart
+
+:GolandEula                                                      *:GolandEula*
+    Read the JetBrains license agreement; `a` accepts, `q` closes
+
+:GolandRestart                                                *:GolandRestart*
+    Stop the shared server of this project and start a new one
+
+:GolandStop                                                      *:GolandStop*
+    Stop the server
+
+:GolandLog                                                        *:GolandLog*
+    Show the project import and build output
+
+The same actions are available from Lua as `require("goland").install()`,
+`.start()`, `.stop()` and `.restart()`.
+
+The plugin fires a `User` autocommand with the pattern `GolandImport` when a
+project import ends. Its `data.phase` is `FINISHED`, `CANCELLED` or `FAILED`.
+
+==============================================================================
+7. License agreement                           *goland.nvim-license-agreement*
+
+The server is a JetBrains product with its own license, the `EULA.txt` inside
+the bundle. It refuses to start until the program that launches it passes a
+hash of that file, and passing the hash is the acceptance.
+
+The plugin only passes it after you ran `:GolandEula` and pressed `a`. There
+is no option that accepts the agreement for you. A new build with a changed
+agreement asks again.
+
+During the preview the server needs no license. JetBrains has said that
+licensing arrives with the 1.0 release.
+
+==============================================================================
+8. Updating                                             *goland.nvim-updating*
+
+Each preview build expires 30 days after its release. When that happens the
+server exits and the plugin tells you to run `:GolandInstall`, which fetches
+the latest build and restarts. `:checkhealth goland` warns when the installed
+build is close to that age.
+
+==============================================================================
+9. How it works                                     *goland.nvim-how-it-works*
+
+The plugin asks Open VSX
+<https://open-vsx.org/extension/JetBrains/goland-server> for the latest Go by
+GoLand extension of your platform. That extension holds a `server-bundle.json`
+naming the matching server archive on `download.jetbrains.com` and its
+SHA-256. The plugin downloads the archive, checks it and unpacks it.
+
+The server is then started the way the VS Code extension starts it:
+
+>sh
+    bin/lsp-router --server-launcher bin/intellij-server -- --eula <hash>
+<
+
+`lsp-router` speaks LSP on stdio. It reads the `workspaceId` initialization
+option, attaches to the server that already serves that workspace, and starts
+one when none does. A Go file outside any project gets a private
+`intellij-server --stdio` instead.
+
+A self-built server can pair with its own router by exporting
+`INTELLIJ_LSP_ROUTER`, as the VS Code extension allows.
+
+The region and data sharing options reach the server as the `INTELLIJ_REGION`
+and `INTELLIJ_DATA_SHARING` environment variables, and `jvm_args` as
+`IJ_JAVA_OPTIONS`.
+
+==============================================================================
+10. Troubleshooting                              *goland.nvim-troubleshooting*
+
+- `:checkhealth goland` shows what is installed and what is running.
+- `:checkhealth vim.lsp` shows whether the `goland` client attached, and where
+  the LSP log is when it did not start.
+- `:GolandLog` shows why a project import failed.
+- The server keeps its index under `~/Library/Caches/JetBrains` on macOS and
+  `~/.cache/JetBrains` on Linux.
+
+==============================================================================
+11. Development                                      *goland.nvim-development*
+
+The help file `doc/goland.nvim.txt` is generated from this README by
+`scripts/gendoc.lua`, which needs Neovim only. Do not edit the help file by
+hand:
+
+>sh
+    make doc
+<
+
+The unit tests cover the configuration and its validation, the license gate,
+the bundle layout, the log and the generated LSP config. They need no server,
+no network and no accepted agreement, and run in a throwaway state directory:
+
+>sh
+    make test-unit
+<
+
+The Lua sources are linted with selene
+<https://github.com/Kampfkarren/selene>, which the dev shell provides:
+
+>sh
+    make lint
+<
+
+The smoke test starts the real server on a throwaway Go module and checks
+hover, definition, implementation, references, symbols, completion,
+diagnostics, code actions and formatting. Accept the agreement with
+`:GolandEula` first. `make test` runs the unit tests and then the smoke test.
+
+>sh
+    make test
+<
+
+==============================================================================
+12. Related                                              *goland.nvim-related*
+
+- intellij-lsp.nvim <https://github.com/JetBrains/intellij-lsp.nvim>:
+  JetBrains' own Neovim client for the Java and Kotlin server of the same
+  family
+- Go by GoLand documentation
+  <https://www.jetbrains.com/help/go-lsp/About-go-by-goland.html>
+
+Generated from README.md by scripts/gendoc.lua. Do not edit: run `make doc`.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

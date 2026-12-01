@@ -1,0 +1,19 @@
+.PHONY: help
+help: ## Displays this help.
+	@awk 'BEGIN {FS = ":.*?##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
+
+.PHONY: doc
+doc: ## Generate doc/goland.nvim.txt from README.md
+	nvim --headless --clean -l scripts/gendoc.lua README.md doc/goland.nvim.txt
+
+.PHONY: test-unit
+test-unit: ## Run the unit tests; no server or network needed
+	nvim --headless --clean -l test/unit.lua
+
+.PHONY: test
+test: test-unit ## Run the unit tests, then the smoke test against the real server
+	nvim --headless --clean -l test/smoke.lua
+
+.PHONY: lint
+lint: ## Run selene, the Lua linter
+	selene lua test scripts

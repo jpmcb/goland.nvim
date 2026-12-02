@@ -32,7 +32,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 {
   "jpmcb/goland.nvim",
   ft = { "go", "gomod", "gowork" },
-  cmd = { "GolandInstall", "GolandEula", "GolandLog", "GolandRestart", "GolandStop" },
+  cmd = { "GolandInstall", "GolandEula", "GolandStart", "GolandLog", "GolandRestart", "GolandStop" },
   opts = {},
 }
 ```
@@ -109,19 +109,18 @@ opts = {
 | ----------------- | -------------------------------------------------------------------- |
 | `:GolandInstall`  | Install or update the server; switches the shared servers to the new build |
 | `:GolandEula`     | Read the JetBrains license agreement; `a` accepts, `q` closes        |
-| `:GolandStart`    | Start this editor's clients after `:GolandStop`                      |
-| `:GolandRestart`  | Restart this editor's clients; `!` also restarts the shared servers   |
-| `:GolandStop`     | Detach this editor's clients; `!` also stops the shared servers       |
+| `:GolandStart`    | Attach this editor's clients after `:GolandStop`                     |
+| `:GolandRestart`  | Restart the shared servers and this editor's clients                 |
+| `:GolandStop`     | Detach this editor's clients; shared servers keep running            |
 | `:GolandLog`      | Show the project import and build output                             |
 
-The same actions are available from Lua as `require("goland").install()`, `.start()`,
-`.stop()`, `.stop_shared()`, `.restart()` and `.restart_shared()`.
+From Lua, `require("goland")` exposes `.install()`, `.start()`, `.stop()`, `.restart()`,
+and `.stop_shared()` for stopping the shared servers directly.
 
-`:GolandStop` and `:GolandRestart` act on every `goland` client in this editor, across
-projects, but leave the shared servers running for other editors. Their `!` forms also stop
-the shared servers, which disconnects other editors on the same workspace. `:GolandInstall`
-does the same when it switches to a new build. After `:GolandStop`, `:GolandStart` attaches
-this editor again.
+`:GolandStop` detaches every `goland` client in this editor, across projects, and leaves the
+shared servers running for other editors. `:GolandStart` attaches again. `:GolandRestart`
+restarts the shared servers and this editor's clients, so other editors on those workspaces
+lose the old server. `:GolandInstall` does the same when it switches to a new build.
 
 The plugin fires a `User` autocommand with the pattern `GolandImport` when a project import
 ends. Its `data.phase` is `FINISHED`, `CANCELLED` or `FAILED`.

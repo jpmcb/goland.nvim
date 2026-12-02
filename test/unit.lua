@@ -385,9 +385,9 @@ do
   vim.bo.filetype = 'gomod'
   equal('auto install runs once per session', installs, 1)
 
-  local original_restart_shared = goland.restart_shared
+  local original_restart = goland.restart
   local shared_restarts = 0
-  goland.restart_shared = function()
+  goland.restart = function()
     shared_restarts = shared_restarts + 1
   end
   bundle.install = function(_, done)
@@ -395,7 +395,7 @@ do
   end
   goland.install()
   equal('a fresh install restarts the shared server', shared_restarts, 1)
-  goland.restart_shared = original_restart_shared
+  goland.restart = original_restart
   restore()
   bundle.install = original_install
 
@@ -419,7 +419,7 @@ do
   Lsp.is_enabled = original_is_enabled
   goland.launcher = original_launcher
 
-  -- Stop sticks against FileType events; the bang forms also stop the shared server.
+  -- Stop detaches, start attaches again, and restart replaces the shared server.
   reset_buffers()
   clear_autocmds()
   set_fake_eula(true)
@@ -447,27 +447,18 @@ do
   vim.bo.filetype = 'go'
   equal('a stopped plugin ignores a configured buffer', starts, 0)
 
-  vim.cmd('GolandStop!')
-  equal('GolandStop! stops the shared server', forces, 1)
-
   vim.cmd('GolandStart')
   equal(':GolandStart clears the stop', starts, 1)
 
   vim.cmd('GolandRestart')
+  equal('GolandRestart stops the shared server', forces, 1)
   vim.cmd('enew')
   vim.bo.filetype = 'go'
-  equal('GolandRestart does not start before the old client exits', starts, 1)
+  equal('GolandRestart does not start before the shared server exits', starts, 1)
   vim.wait(1000, function()
     return starts == 2
   end, 20)
-  equal('GolandRestart starts after the old client exits', starts, 2)
-
-  vim.cmd('GolandRestart!')
-  equal('GolandRestart! stops the shared server', forces, 2)
-  vim.wait(1000, function()
-    return starts == 3
-  end, 20)
-  equal('GolandRestart! starts after the shared server exits', starts, 3)
+  equal('GolandRestart starts after the shared server exits', starts, 2)
   restore()
   Lsp.start, Lsp.detach, Lsp.stop = original_start, original_detach, original_stop
 end

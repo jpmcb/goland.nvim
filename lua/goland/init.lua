@@ -99,7 +99,7 @@ function M.install(done)
       Util.notify('the install finished without a server bundle', vim.log.levels.ERROR)
     elseif installed.fresh then
       Util.notify(('installed language server %s'):format(installed.version))
-      M.restart_shared()
+      M.restart()
     else
       Util.notify(('language server %s is already the latest'):format(installed.version))
       if #vim.lsp.get_clients({ name = Lsp.client_name }) == 0 then M.start() end
@@ -124,13 +124,8 @@ function M.stop_shared(done)
   Lsp.stop(done)
 end
 
---- Restarts this editor's clients without stopping the shared servers.
-function M.restart()
-  M.stop(M.start)
-end
-
 --- Restarts the shared servers and this editor's clients. Other editors lose the old servers.
-function M.restart_shared()
+function M.restart()
   M.stop_shared(M.start)
 end
 
@@ -150,20 +145,8 @@ local function create_commands()
 
   command('GolandInstall', M.install, { desc = 'Install or update the GoLand language server and restart it' })
   command('GolandStart', M.start, { desc = 'Start the GoLand clients in this editor' })
-  command('GolandRestart', function(args)
-    if args.bang then
-      M.restart_shared()
-    else
-      M.restart()
-    end
-  end, { bang = true, desc = 'Restart the GoLand clients; ! also restarts the shared servers' })
-  command('GolandStop', function(args)
-    if args.bang then
-      M.stop_shared()
-    else
-      M.stop()
-    end
-  end, { bang = true, desc = 'Detach the GoLand clients; ! also stops the shared servers' })
+  command('GolandRestart', M.restart, { desc = 'Restart the shared GoLand server' })
+  command('GolandStop', M.stop, { desc = 'Detach the GoLand clients from this editor' })
   command('GolandLog', Log.show, { desc = 'Show project import and build output of the GoLand language server' })
   command('GolandEula', open_eula, { desc = 'Read and accept the JetBrains license agreement' })
 end

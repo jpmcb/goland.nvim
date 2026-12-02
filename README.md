@@ -158,6 +158,13 @@ VS Code extension allows.
 The region and data sharing options reach the server as the `INTELLIJ_REGION` and
 `INTELLIJ_DATA_SHARING` environment variables, and `jvm_args` as `IJ_JAVA_OPTIONS`.
 
+| What                   | Where                                     | Default path                                        |
+| ---------------------- | ----------------------------------------- | --------------------------------------------------- |
+| Server bundle          | `stdpath("data")/goland/servers/<build>/` | ~/.local/share/nvim/goland/servers/271.4062.0/      |
+| Which build is current | `stdpath("data")/goland/current.json`     | ~/.local/share/nvim/goland/current.json             |
+| EULA text              | `EULA.txt` inside the bundle              | ~/.local/share/nvim/goland/servers/<build>/EULA.txt |
+| EULA acceptance        | `stdpath("state")/goland/eula-accepted`   | ~/.local/state/nvim/goland/eula-accepted            |
+
 ## Troubleshooting
 
 - `:checkhealth goland` shows what is installed and what is running.

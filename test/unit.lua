@@ -387,6 +387,26 @@ do
   restore()
   bundle.install = original_install
 
+  -- Once the client is enabled, later buffers do not re-resolve the launcher.
+  reset_buffers()
+  clear_autocmds()
+  fresh_goland().setup({ auto_install = false })
+  local original_launcher = goland.launcher
+  local launcher_calls = 0
+  goland.launcher = function()
+    launcher_calls = launcher_calls + 1
+    return original_launcher()
+  end
+  local original_is_enabled = Lsp.is_enabled
+  Lsp.is_enabled = function()
+    return true
+  end
+  vim.cmd('enew')
+  vim.bo.filetype = 'go'
+  equal('an enabled client skips launcher resolution for new buffers', launcher_calls, 0)
+  Lsp.is_enabled = original_is_enabled
+  goland.launcher = original_launcher
+
   -- Stop sticks against FileType events; start and restart clear it.
   reset_buffers()
   clear_autocmds()

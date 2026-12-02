@@ -208,8 +208,14 @@ function M.config()
   return vim.tbl_deep_extend('force', config, options.lsp)
 end
 
---- Whether this module enabled the config.
+--- Tracks whether this module enabled the config.
 local enabled = false
+
+--- Whether this module enabled the config.
+---@return boolean
+function M.is_enabled()
+  return enabled
+end
 
 --- Registers the config and enables the client for configured buffers.
 function M.start()

@@ -116,7 +116,7 @@ function M.stop(done)
   Lsp.stop(done)
 end
 
---- Stops the shared server of this project and starts a new one.
+--- Restarts the language server.
 function M.restart()
   M.stop(M.start)
 end
@@ -145,7 +145,7 @@ end
 --- Starts the client for `buf` when it is a configured filetype.
 ---@param buf integer
 local function start_for_buffer(buf)
-  if stopped then return end
+  if stopped or Lsp.is_enabled() then return end
   if not vim.api.nvim_buf_is_loaded(buf) then return end
   if vim.tbl_contains(Config.get().filetypes, vim.bo[buf].filetype) then start(true) end
 end

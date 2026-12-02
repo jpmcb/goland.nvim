@@ -64,7 +64,7 @@ do
   local defaults = Config.defaults()
   equal('default data sharing is off', defaults.data_sharing, 'none')
   equal('default filetypes', defaults.filetypes, { 'go', 'gomod', 'gowork' })
-  equal('default auto install', defaults.auto_install, true)
+  equal('default auto install', defaults.auto_install, false)
 
   local merged = Config.setup({
     filetypes = { 'go' },
@@ -260,6 +260,36 @@ do
   equal('options returns a copy', goland.options().filetypes[1], 'go')
   equal('launcher follows server_path', goland.launcher(), installed_launcher)
   Config.setup({})
+end
+
+-- Startup behavior -----------------------------------------------------------------------------
+
+do
+  local notifications = {}
+  local original_notify = vim.notify
+  vim.notify = function(message, level)
+    notifications[#notifications + 1] = { message, level }
+  end
+
+  vim.cmd('enew')
+  vim.bo.filetype = ''
+  goland.setup({ auto_install = false })
+  equal('setup does not start or notify', #notifications, 0)
+
+  vim.cmd('enew')
+  vim.bo.filetype = 'go'
+  equal('a configured buffer asks for the server', #notifications, 1)
+  equal('a missing server is an error', notifications[1] and notifications[1][2], vim.log.levels.ERROR)
+  check(
+    'the missing-server message names the command',
+    notifications[1] and notifications[1][1]:find('Run :GolandInstall', 1, true) ~= nil
+  )
+
+  vim.cmd('enew')
+  vim.bo.filetype = 'gomod'
+  equal('the missing-server message appears once per session', #notifications, 1)
+
+  vim.notify = original_notify
 end
 
 vim.fn.delete(sandbox, 'rf')

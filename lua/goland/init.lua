@@ -1,8 +1,8 @@
 --- goland.nvim: runs JetBrains' GoLand language server ("Go by GoLand") under Neovim's built-in
 --- LSP client.
 ---
---- `setup()` installs the server when it is missing, asks for the JetBrains license agreement
---- before anything starts, and then hands the actual LSP wiring to `goland.lsp`. The modules keep
+--- `setup()` registers the commands and filetype autocmds. The server is only started when a
+--- configured buffer appears, so nothing is downloaded or launched at startup. The modules keep
 --- their concerns apart: this file is the public API and the orchestration.
 local Bundle = require('goland.bundle')
 local Config = require('goland.config')
@@ -12,6 +12,20 @@ local Lsp = require('goland.lsp')
 local Util = require('goland.util')
 
 local M = {}
+
+--- Messages that are useful once per session, not once per Go buffer.
+local warned = {}
+--- An automatic download is attempted once, so opening several buffers cannot start several.
+local auto_install_started = false
+
+---@param key string
+---@param message string
+---@param level integer
+local function notify_once(key, message, level)
+  if warned[key] then return end
+  warned[key] = true
+  Util.notify(message, level)
+end
 
 --- The launcher to run, or nil when no server is available yet.
 ---@return string|nil
@@ -25,23 +39,28 @@ function M.options()
   return vim.deepcopy(Config.get())
 end
 
---- Starts serving Go buffers, installing the server or asking for the agreement first if needed.
+--- Starts serving configured buffers, installing the server or asking for the agreement first.
 function M.start()
   local launcher = M.launcher()
   if not launcher then
     local options = Config.get()
     if options.server_path then
-      Util.notify('no executable server at ' .. options.server_path, vim.log.levels.ERROR)
+      notify_once('server_path', 'no executable server at ' .. options.server_path, vim.log.levels.ERROR)
     elseif options.auto_install then
-      M.install()
+      if not auto_install_started then
+        auto_install_started = true
+        M.install()
+      end
     else
-      Util.notify('no language server is installed. Run :GolandInstall.', vim.log.levels.WARN)
+      notify_once('missing', 'no language server is installed. Run :GolandInstall.', vim.log.levels.ERROR)
     end
     return
   end
 
-  if not Eula.accepted(Bundle.server_dir(launcher)) then
-    Util.notify(
+  local server_dir = Bundle.server_dir(launcher)
+  if not Eula.accepted(server_dir) then
+    notify_once(
+      'eula:' .. server_dir,
       'the server needs you to accept the JetBrains license agreement. Run :GolandEula to read it.',
       vim.log.levels.WARN
     )
@@ -88,7 +107,7 @@ end
 local function open_eula()
   local launcher = M.launcher()
   if not launcher then
-    Util.notify('no language server is installed. Run :GolandInstall.', vim.log.levels.WARN)
+    Util.notify('no language server is installed. Run :GolandInstall.', vim.log.levels.ERROR)
     return
   end
   Eula.show(Bundle.server_dir(launcher), M.start)
@@ -105,19 +124,47 @@ local function create_commands()
   command('GolandEula', open_eula, { desc = 'Read and accept the JetBrains license agreement' })
 end
 
+--- Starts the client for `buf` when it is a configured filetype.
+---@param buf integer
+local function start_for_buffer(buf)
+  if not vim.api.nvim_buf_is_loaded(buf) then return end
+  if vim.tbl_contains(Config.get().filetypes, vim.bo[buf].filetype) then M.start() end
+end
+
 --- Two servers on one buffer answer everything twice, so say so once instead of leaving it a puzzle.
 local function create_autocmds()
-  local warned = false
+  local group = vim.api.nvim_create_augroup('goland.nvim', { clear = true })
+  local filetypes = Config.get().filetypes
+  if #filetypes > 0 then
+    vim.api.nvim_create_autocmd('FileType', {
+      group = group,
+      pattern = filetypes,
+      callback = function(args)
+        start_for_buffer(args.buf)
+      end,
+    })
+  end
+
+  -- `setup()` can run after a configured file is already open, e.g. when a plugin manager loads
+  -- on `ft`, so start for the buffers that are already there.
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) and vim.tbl_contains(filetypes, vim.bo[buf].filetype) then
+      M.start()
+      break
+    end
+  end
+
+  local warned_about_gopls = false
   vim.api.nvim_create_autocmd('LspAttach', {
-    group = vim.api.nvim_create_augroup('goland.nvim', { clear = true }),
+    group = group,
     callback = function(args)
-      if warned then return end
+      if warned_about_gopls then return end
       local attached = {}
       for _, client in ipairs(vim.lsp.get_clients({ bufnr = args.buf })) do
         attached[client.name] = true
       end
       if attached[Lsp.client_name] and attached.gopls then
-        warned = true
+        warned_about_gopls = true
         Util.notify('gopls is attached too, so results are duplicated. Disable one of them.', vim.log.levels.WARN)
       end
     end,
@@ -134,7 +181,6 @@ function M.setup(opts)
   Config.setup(opts)
   create_commands()
   create_autocmds()
-  M.start()
 end
 
 return M

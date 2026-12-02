@@ -6,8 +6,8 @@ extension for VS Code and Cursor, under Neovim's built-in LSP client.
 
 ## Features
 
-- Downloads the public JetBrains server for your platform and verifies its checksum.
-  Nothing from JetBrains is bundled with this plugin.
+- `:GolandInstall` downloads the public JetBrains server for your platform and verifies its
+  checksum. Nothing from JetBrains is bundled with this plugin.
 - Starts it through `vim.lsp.config()` and `vim.lsp.enable()`, so every built-in LSP mapping
   and any completion plugin works as with other servers.
 - Editors opened on the same project share one server, through the `lsp-router` that ships
@@ -31,7 +31,8 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 ```lua
 {
   "jpmcb/goland.nvim",
-  lazy = false,
+  ft = { "go", "gomod", "gowork" },
+  cmd = { "GolandInstall", "GolandEula", "GolandLog", "GolandRestart", "GolandStop" },
   opts = {},
 }
 ```
@@ -42,9 +43,10 @@ Without a plugin manager, put the plugin on your `runtimepath` and call `setup()
 require("goland").setup({})
 ```
 
-On first start the plugin downloads the server (about 280 MB) into
-`stdpath("data")/goland`. It then asks you to run `:GolandEula`. Read the agreement and
-press `a` to accept it. The server starts once you open a Go file inside a project.
+Installation is explicit. Run `:GolandInstall` to download the server (about 280 MB) into
+`stdpath("data")/goland`, then run `:GolandEula` to read the agreement and press `a` to accept
+it. The server starts the next time you open a Go file inside a project. Nothing is downloaded
+until you run `:GolandInstall`, unless you set `auto_install` yourself.
 
 Disable `gopls` for Go buffers first. Two language servers on one buffer answer everything
 twice, and the plugin warns when it sees both attached.
@@ -62,8 +64,8 @@ require("goland").setup({
   -- a bundle directory or its bin/intellij-server; nil uses the downloaded one
   server_path = nil,
 
-  -- download the server on first start when server_path is unset
-  auto_install = true,
+  -- download the server on the first Go buffer when server_path is unset
+  auto_install = false,
 
   -- africa|americas|apac|china|europe|middle_east|oceania; nil sends none
   region = nil,
@@ -137,8 +139,8 @@ restarts. `:checkhealth goland` warns when the installed build is close to that 
 
 ## How it works
 
-The plugin asks [Open VSX](https://open-vsx.org/extension/JetBrains/goland-server) for the
-latest Go by GoLand extension of your platform. That extension holds a
+`:GolandInstall` asks [Open VSX](https://open-vsx.org/extension/JetBrains/goland-server) for
+the latest Go by GoLand extension of your platform. That extension holds a
 `server-bundle.json` naming the matching server archive on `download.jetbrains.com` and
 its SHA-256. The plugin downloads the archive, checks it and unpacks it.
 

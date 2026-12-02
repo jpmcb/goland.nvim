@@ -208,10 +208,31 @@ function M.config()
   return vim.tbl_deep_extend('force', config, options.lsp)
 end
 
---- Registers the config and enables the client for Go buffers.
+--- Whether this module enabled the config.
+local enabled = false
+--- Whether a one-shot VimEnter replay is already scheduled.
+local vim_enter_pending = false
+
+--- Registers the config and enables the client for configured buffers.
 function M.start()
   vim.lsp.config(M.client_name, M.config())
+  if enabled then return end
+
   vim.lsp.enable(M.client_name)
+  enabled = true
+
+  -- Neovim 0.11 only replays FileType for existing buffers after VimEnter, so a plugin loaded
+  -- on `ft` during startup would otherwise miss the buffer that triggered it.
+  if vim.v.vim_did_enter == 0 and not vim_enter_pending then
+    vim_enter_pending = true
+    vim.api.nvim_create_autocmd('VimEnter', {
+      once = true,
+      callback = function()
+        vim_enter_pending = false
+        if enabled then vim.lsp.enable(M.client_name) end
+      end,
+    })
+  end
 end
 
 ---@param pid integer
@@ -258,6 +279,7 @@ function M.stop(done)
   local function wait()
     -- Only now: disabling stops the clients, and they had to carry the stop request first.
     vim.lsp.enable(M.client_name, false)
+    enabled = false
     wait_for_exit(pids, function()
       if finished then return end
       finished = true

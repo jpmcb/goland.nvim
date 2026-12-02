@@ -73,10 +73,15 @@ local goland = require('goland')
 goland.setup({ server_path = vim.env.GOLAND_SERVER_PATH })
 
 if not goland.launcher() then
-  say('waiting for the server download (about 280 MB)')
+  say('installing the server (about 280 MB)')
+  local installed, install_err = false, nil
+  goland.install(function(err)
+    installed, install_err = true, err
+  end)
   vim.wait(20 * 60 * 1000, function()
-    return goland.launcher() ~= nil
+    return installed
   end, 500)
+  if install_err then say('install failed:', install_err) end
 end
 check('server installed', goland.launcher() ~= nil, goland.launcher())
 if not goland.launcher() then finish() end
@@ -85,7 +90,6 @@ local bundle_dir = vim.fs.dirname(vim.fs.dirname(goland.launcher()))
 local eula_accepted = require('goland.eula').accepted(bundle_dir)
 check('license agreement accepted', eula_accepted, not eula_accepted and 'run :GolandEula in Neovim first' or nil)
 if not eula_accepted then finish() end
-goland.start() -- a fresh download finished after setup() declined to start
 
 local import_finished = false
 vim.api.nvim_create_autocmd('User', {
@@ -96,7 +100,7 @@ vim.api.nvim_create_autocmd('User', {
   end,
 })
 
-vim.cmd.edit(project .. '/main.go')
+vim.cmd.edit(project .. '/main.go') -- the FileType autocmd starts the client
 local buf = vim.api.nvim_get_current_buf()
 local client
 vim.wait(120000, function()

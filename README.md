@@ -187,41 +187,10 @@ The region and data sharing options reach the server as the `INTELLIJ_REGION` an
 - The server keeps its index under `~/Library/Caches/JetBrains` on macOS and
   `~/.cache/JetBrains` on Linux.
 
-## Development
+## Contributing
 
-The help file `doc/goland.nvim.txt` is generated from this README by `scripts/gendoc.lua`,
-which needs Neovim only. Do not edit the help file by hand:
-
-```sh
-make doc
-```
-
-The unit tests cover the configuration and its validation, the license gate, the bundle
-layout, the log and the generated LSP config. They need no server, no network and no accepted
-agreement, and run in a throwaway state directory:
-
-```sh
-make test-unit
-```
-
-The Lua sources are linted with [selene](https://github.com/Kampfkarren/selene) and formatted
-with stylua, which the dev shell provides:
-
-```sh
-make lint
-make fmt-check
-```
-
-`make fmt` applies the formatting.
-
-The smoke test starts the real server on a throwaway Go module and checks hover, definition,
-implementation, references, symbols, completion, diagnostics, code actions and formatting.
-Accept the agreement with `:GolandEula` first. `make test` runs the unit tests and then the
-smoke test.
-
-```sh
-make test
-```
+See the [contributing guide](CONTRIBUTING.md) for the development environment, checks, tests,
+and pull request guidance.
 
 ## Related
 

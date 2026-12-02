@@ -17,3 +17,11 @@ test: test-unit ## Run the unit tests, then the smoke test against the real serv
 .PHONY: lint
 lint: ## Run selene, the Lua linter
 	selene lua test scripts
+
+.PHONY: fmt
+fmt: ## Format the Lua sources with stylua
+	stylua lua test scripts
+
+.PHONY: fmt-check
+fmt-check: ## Check that the Lua sources are formatted with stylua
+	stylua --check lua test scripts

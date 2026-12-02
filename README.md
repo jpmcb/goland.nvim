@@ -193,12 +193,15 @@ agreement, and run in a throwaway state directory:
 make test-unit
 ```
 
-The Lua sources are linted with [selene](https://github.com/Kampfkarren/selene), which the dev
-shell provides:
+The Lua sources are linted with [selene](https://github.com/Kampfkarren/selene) and formatted
+with stylua, which the dev shell provides:
 
 ```sh
 make lint
+make fmt-check
 ```
+
+`make fmt` applies the formatting.
 
 The smoke test starts the real server on a throwaway Go module and checks hover, definition,
 implementation, references, symbols, completion, diagnostics, code actions and formatting.

@@ -320,6 +320,11 @@ local installing = false
 
 --- Removes everything this plugin downloaded: every server build, the manifest and any leftover
 --- download. The caller stops the servers first; a running server would lose its files.
+---@return boolean
+function M.installing()
+  return installing
+end
+
 ---@return boolean ok, string|nil err
 function M.uninstall()
   if installing then return false, 'an install is running' end

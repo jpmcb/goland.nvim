@@ -17,6 +17,11 @@ function M.append(text)
   if #lines > MAX_LINES then lines = vim.list_slice(lines, #lines - MAX_LINES + 1) end
 end
 
+--- Drops the buffered output.
+function M.clear()
+  lines = {}
+end
+
 --- A copy of the buffered output, newest last.
 ---@return string[]
 function M.lines()

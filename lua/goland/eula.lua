@@ -65,9 +65,10 @@ end
 --- Forgets the acceptance, so the agreement has to be accepted again before a server starts.
 ---@return boolean ok, string|nil err
 function M.forget()
-  local dir = vim.fs.dirname(record_path())
-  if vim.fn.isdirectory(dir) ~= 1 then return true end
-  if vim.fn.delete(dir, 'rf') ~= 0 then return false, 'could not remove ' .. dir end
+  local path = record_path()
+  if vim.uv.fs_stat(path) and vim.fn.delete(path) ~= 0 then return false, 'could not remove ' .. path end
+  -- Only the record is this module's; the directory goes when nothing else is left in it.
+  vim.uv.fs_rmdir(vim.fs.dirname(path))
   return true
 end
 

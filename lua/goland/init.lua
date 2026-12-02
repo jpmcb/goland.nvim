@@ -160,25 +160,37 @@ end
 --- Removes the downloaded server and the recorded license acceptance, then calls `done`.
 ---
 --- The shared servers this editor is attached to are stopped first, since their files are about to
---- go. Afterwards the plugin stays idle until `:GolandInstall`. The index the server keeps in the
+--- go. Afterwards the plugin stays idle until `:GolandInstall`, also when the removal failed half
+--- way: a server must not start from a partly deleted bundle. The index the server keeps in the
 --- JetBrains cache directory is not this plugin's and is left alone.
 ---@param done? fun(err: string|nil)
 function M.uninstall(done)
   if type(done) ~= 'function' then done = nil end
+  -- Checked before anything is stopped: an install that finishes later would start a server again.
+  if Bundle.installing() then
+    local err = 'an install is running; wait for it to finish'
+    Util.notify('could not uninstall: ' .. err, vim.log.levels.ERROR)
+    if done then done(err) end
+    return
+  end
   stopped = true
 
   local function remove()
-    local ok, err = Bundle.uninstall()
-    if ok then
-      ok, err = Eula.forget()
-    end
-    if ok then
+    local removed, err = Bundle.uninstall()
+    if not removed then
+      Util.notify('could not uninstall: ' .. err, vim.log.levels.ERROR)
+    else
+      local forgotten
+      forgotten, err = Eula.forget()
+      Log.clear()
       -- A later Go buffer should say again that nothing is installed.
       warned = {}
       auto_install_started = false
-      Util.notify('removed the language server and the license acceptance. Run :GolandInstall to start over.')
-    else
-      Util.notify('could not uninstall: ' .. err, vim.log.levels.ERROR)
+      if forgotten then
+        Util.notify('removed the language server and the license acceptance. Run :GolandInstall to start over.')
+      else
+        Util.notify('removed the language server, but not the license acceptance: ' .. err, vim.log.levels.ERROR)
+      end
     end
     if done then done(err) end
   end

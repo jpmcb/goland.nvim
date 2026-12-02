@@ -579,6 +579,63 @@ do
   end)
   equal('uninstalling with nothing installed succeeds', uninstall_err, nil)
 
+  -- Without the bang the command asks, and "No" keeps everything.
+  seed()
+  local original_confirm = vim.fn.confirm
+  local asked = 0
+  vim.fn.confirm = function()
+    asked = asked + 1
+    return 2
+  end
+  vim.cmd('GolandUninstall')
+  equal('GolandUninstall asks first', asked, 1)
+  check('declining keeps the server', vim.uv.fs_stat(data_root) ~= nil)
+  check('declining keeps the license acceptance', vim.uv.fs_stat(record) ~= nil)
+  vim.fn.confirm = function()
+    asked = asked + 1
+    return 1
+  end
+  vim.cmd('GolandUninstall')
+  equal('confirming removes the server', vim.uv.fs_stat(data_root), nil)
+  vim.fn.confirm = original_confirm
+
+  -- A running install blocks it before anything is stopped.
+  seed()
+  Log.append('old output')
+  local original_installing, original_bundle_uninstall = Bundle.installing, Bundle.uninstall
+  local stops_before = detaches + server_stops
+  Bundle.installing = function()
+    return true
+  end
+  goland.uninstall(function(err)
+    uninstall_err = err
+  end)
+  check('uninstall refuses during an install', type(uninstall_err) == 'string' and uninstall_err:find('install') ~= nil)
+  equal('a refused uninstall stops nothing', detaches + server_stops, stops_before)
+  check('a refused uninstall keeps the server', vim.uv.fs_stat(data_root) ~= nil)
+  Bundle.installing = original_installing
+
+  -- A failed removal is reported and keeps the acceptance and the log.
+  Bundle.uninstall = function()
+    return false, 'disk says no'
+  end
+  notifications = {}
+  goland.uninstall(function(err)
+    uninstall_err = err
+  end)
+  equal('a failed removal reaches the callback', uninstall_err, 'disk says no')
+  equal('a failed removal is an error', notifications[1] and notifications[1][2], vim.log.levels.ERROR)
+  check('a failed removal keeps the license acceptance', vim.uv.fs_stat(record) ~= nil)
+  check('a failed removal keeps the log', #Log.lines() > 0)
+  Bundle.uninstall = original_bundle_uninstall
+
+  -- Other files in the state directory are not this plugin's to delete.
+  local neighbour = write(vim.fs.joinpath(state_dir, 'other'), 'x')
+  goland.uninstall()
+  equal('uninstall clears the log', Log.lines(), {})
+  equal('uninstall removes only the acceptance record', vim.uv.fs_stat(record), nil)
+  check('uninstall leaves other state files', vim.uv.fs_stat(neighbour) ~= nil)
+
   Lsp.start, Lsp.detach, Lsp.stop = original_start, original_detach, original_stop
   vim.lsp.get_clients, vim.notify = original_clients, original_notify
 end

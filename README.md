@@ -200,17 +200,6 @@ The region and data sharing options reach the server as the `INTELLIJ_REGION` an
 See the [contributing guide](CONTRIBUTING.md) for the development environment, checks, tests,
 and pull request guidance.
 
-To try the plugin by hand, `make e2e` opens the small Go module in `test/e2e` in a Neovim that
-loads only this checkout, without your own config or plugins:
-
-```sh
-make e2e
-```
-
-It uses your normal data and state directories. Run `:GolandInstall` and `:GolandEula` there
-to walk the first-run flow, and `:GolandUninstall` afterwards to remove the server and the
-acceptance again, so the next run starts from nothing.
-
 ## Related
 
 - [intellij-lsp.nvim](https://github.com/JetBrains/intellij-lsp.nvim): JetBrains' own Neovim

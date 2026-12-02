@@ -1,3 +1,3 @@
 module github.com/jpmcb/goland.nvim/test/e2e
 
-go 1.27.4
+go 1.27

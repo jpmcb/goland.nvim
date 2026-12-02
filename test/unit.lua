@@ -384,6 +384,18 @@ do
   vim.cmd('enew')
   vim.bo.filetype = 'gomod'
   equal('auto install runs once per session', installs, 1)
+
+  local original_restart_shared = goland.restart_shared
+  local shared_restarts = 0
+  goland.restart_shared = function()
+    shared_restarts = shared_restarts + 1
+  end
+  bundle.install = function(_, done)
+    if done then done(nil, { version = 'new', fresh = true }) end
+  end
+  goland.install()
+  equal('a fresh install restarts the shared server', shared_restarts, 1)
+  goland.restart_shared = original_restart_shared
   restore()
   bundle.install = original_install
 
@@ -407,43 +419,57 @@ do
   Lsp.is_enabled = original_is_enabled
   goland.launcher = original_launcher
 
-  -- Stop sticks against FileType events; start and restart clear it.
+  -- Stop sticks against FileType events; the bang forms also stop the shared server.
   reset_buffers()
   clear_autocmds()
   set_fake_eula(true)
-  local original_start, original_stop = Lsp.start, Lsp.stop
-  local starts, stops = 0, 0
+  local original_start, original_detach, original_stop = Lsp.start, Lsp.detach, Lsp.stop
+  local starts, detaches, forces = 0, 0, 0
   Lsp.start = function()
     starts = starts + 1
   end
+  Lsp.detach = function(done)
+    detaches = detaches + 1
+    if done then vim.defer_fn(done, 50) end
+  end
   Lsp.stop = function(done)
-    stops = stops + 1
+    forces = forces + 1
     if done then vim.defer_fn(done, 50) end
   end
   notifications, restore = capture_notifications()
   fresh_goland().setup({ server_path = installed_dir, auto_install = false })
   equal('the stop probe starts quiet', #notifications, 0)
 
-  goland.stop()
-  equal('stop reaches the LSP layer', stops, 1)
+  vim.cmd('GolandStop')
+  equal('GolandStop detaches this editor', detaches, 1)
+  equal('GolandStop leaves the shared server alone', forces, 0)
   vim.cmd('enew')
   vim.bo.filetype = 'go'
   equal('a stopped plugin ignores a configured buffer', starts, 0)
 
+  vim.cmd('GolandStop!')
+  equal('GolandStop! stops the shared server', forces, 1)
+
   goland.start()
   equal('an explicit start clears the stop', starts, 1)
 
-  goland.stop()
-  goland.restart()
+  vim.cmd('GolandRestart')
   vim.cmd('enew')
   vim.bo.filetype = 'go'
-  equal('a restart does not start before the old server exits', starts, 1)
+  equal('GolandRestart does not start before the old client exits', starts, 1)
   vim.wait(1000, function()
     return starts == 2
   end, 20)
-  equal('restart starts after the old server exits', starts, 2)
+  equal('GolandRestart starts after the old client exits', starts, 2)
+
+  vim.cmd('GolandRestart!')
+  equal('GolandRestart! stops the shared server', forces, 2)
+  vim.wait(1000, function()
+    return starts == 3
+  end, 20)
+  equal('GolandRestart! starts after the shared server exits', starts, 3)
   restore()
-  Lsp.start, Lsp.stop = original_start, original_stop
+  Lsp.start, Lsp.detach, Lsp.stop = original_start, original_detach, original_stop
 end
 
 vim.fn.delete(sandbox, 'rf')

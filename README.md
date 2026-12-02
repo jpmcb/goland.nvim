@@ -105,16 +105,21 @@ opts = {
 
 ## Commands
 
-| Command          | Description                                                        |
-| ---------------- | ------------------------------------------------------------------ |
-| `:GolandInstall` | Install the server, or update to the latest build and restart      |
-| `:GolandEula`    | Read the JetBrains license agreement; `a` accepts, `q` closes      |
-| `:GolandRestart` | Stop the shared server of this project and start a new one         |
-| `:GolandStop`    | Stop the server                                                    |
-| `:GolandLog`     | Show the project import and build output                           |
+| Command           | Description                                                          |
+| ----------------- | -------------------------------------------------------------------- |
+| `:GolandInstall`  | Install or update the server; switches the shared servers to the new build |
+| `:GolandEula`     | Read the JetBrains license agreement; `a` accepts, `q` closes        |
+| `:GolandRestart`  | Restart this editor's clients; `!` also restarts the shared servers   |
+| `:GolandStop`     | Detach this editor's clients; `!` also stops the shared servers       |
+| `:GolandLog`      | Show the project import and build output                             |
 
 The same actions are available from Lua as `require("goland").install()`, `.start()`,
-`.stop()` and `.restart()`.
+`.stop()`, `.stop_shared()`, `.restart()` and `.restart_shared()`.
+
+`:GolandStop` and `:GolandRestart` act on every `goland` client in this editor, across
+projects, but leave the shared servers running for other editors. Their `!` forms also stop
+the shared servers, which disconnects other editors on the same workspace. `:GolandInstall`
+does the same when it switches to a new build.
 
 The plugin fires a `User` autocommand with the pattern `GolandImport` when a project import
 ends. Its `data.phase` is `FINISHED`, `CANCELLED` or `FAILED`.

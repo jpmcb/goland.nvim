@@ -174,26 +174,15 @@ local function sha256_of(path)
   return (run(cmd).stdout:match('^(%x+)') or ''):lower()
 end
 
---- A tar that reads zip archives: bsdtar does, GNU tar does not.
+--- Reads one file out of a zip archive.
 ---
---- macOS ships bsdtar as `/usr/bin/tar`, but `tar` on PATH can be GNU tar there, as in a Nix
---- shell or with Homebrew's gnu-tar, so the system one is named by its path.
----@return string|nil
-local function zip_capable_tar()
-  if uv.os_uname().sysname == 'Darwin' and vim.fn.executable('/usr/bin/tar') == 1 then return '/usr/bin/tar' end
-  if vim.fn.executable('bsdtar') == 1 then return 'bsdtar' end
-end
-
---- Reads one file out of a zip archive. bsdtar (macOS) reads zip; GNU tar does not, so `unzip`
---- comes first and tar is only the fallback.
+--- Zip archives always go through `unzip`: whether `tar` reads them depends on which tar is first
+--- on PATH (bsdtar does, GNU tar does not).
 ---@param archive string
 ---@param member string
 ---@return string
 local function read_from_zip(archive, member)
-  if vim.fn.executable('unzip') == 1 then return run({ 'unzip', '-p', archive, member }).stdout end
-  local bsdtar = zip_capable_tar()
-  if not bsdtar then error('unzip is not on PATH, so the extension cannot be read', 0) end
-  return run({ bsdtar, '-xOf', archive, member }).stdout
+  return run({ 'unzip', '-p', archive, member }).stdout
 end
 
 --- Finds the bundle inside an unpacked archive. Depending on the archive it is either the
@@ -219,12 +208,8 @@ local function extract(archive, dest)
   local lower = archive:lower()
   if lower:match('%.tar%.gz$') or lower:match('%.tgz$') then
     run({ 'tar', '-xzf', archive, '-C', dest })
-  elseif zip_capable_tar() then
-    run({ zip_capable_tar(), '-xf', archive, '-C', dest })
-  elseif vim.fn.executable('unzip') == 1 then
-    run({ 'unzip', '-q', archive, '-d', dest })
   else
-    error('neither bsdtar nor unzip is on PATH, so a .sit archive cannot be unpacked', 0)
+    run({ 'unzip', '-q', archive, '-d', dest })
   end
   local bundle = find_bundle(dest)
   if not bundle then error('the archive holds no bin/intellij-server', 0) end
@@ -248,7 +233,9 @@ end
 ---@param report fun(message: string)
 ---@return Goland.Bundle
 local function do_install(report)
-  if vim.fn.executable('curl') ~= 1 then error('curl is not on PATH', 0) end
+  for _, tool in ipairs({ 'curl', 'unzip' }) do
+    if vim.fn.executable(tool) ~= 1 then error(tool .. ' is not on PATH', 0) end
+  end
   local target, target_err = M.target()
   if not target then error(target_err, 0) end
 

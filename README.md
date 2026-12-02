@@ -1,31 +1,18 @@
-# goland.nvim
+# 🐹🌙 `goland.nvim`
 
 Runs JetBrains' GoLand language server, the engine behind the
 [Go by GoLand](https://blog.jetbrains.com/go/2026/11/25/go-by-goland-public-preview/)
 extension for VS Code and Cursor, under Neovim's built-in LSP client.
 
-This is an unofficial plugin and is not affiliated with JetBrains.
-
-## Status
-
-Proof of concept.
-
-- The installer (download, checksum, unpack) and the license gate are tested.
-- The pure Lua modules have unit tests that need neither a server nor the network. A live LSP
-  session has **not** been verified yet; run the [smoke test](#development) to check it on
-  your machine.
-- Debugging through `nvim-dap` and the test runner are not wired up.
-- Only macOS and Linux are handled.
-
 ## Features
 
-- Downloads the server that JetBrains publishes for your platform and verifies its checksum.
+- Downloads the public JetBrains server for your platform and verifies its checksum.
   Nothing from JetBrains is bundled with this plugin.
 - Starts it through `vim.lsp.config()` and `vim.lsp.enable()`, so every built-in LSP mapping
   and any completion plugin works as with other servers.
 - Editors opened on the same project share one server, through the `lsp-router` that ships
   with it.
-- Shows the JetBrains license agreement and starts nothing until you accept it.
+- Shows the JetBrains license agreement. The server is not started until you accept it.
 - `:GolandInstall` moves to the latest build, which the preview needs every month.
 - `:checkhealth goland` reports the bundle, the agreement and the running clients.
 
@@ -37,7 +24,7 @@ Proof of concept.
 - [Go](https://go.dev/dl/), with `go` on your `PATH`
 - About 800 MB of disk space for the server and 2 GB of free memory while it runs
 
-## Installation
+## Install
 
 With [lazy.nvim](https://github.com/folke/lazy.nvim):
 
@@ -74,21 +61,29 @@ Every option with its default:
 require("goland").setup({
   -- a bundle directory or its bin/intellij-server; nil uses the downloaded one
   server_path = nil,
+
   -- download the server on first start when server_path is unset
   auto_install = true,
+
   -- africa|americas|apac|china|europe|middle_east|oceania; nil sends none
   region = nil,
+
   -- usage statistics sent to JetBrains: "full"|"anonymous"|"none"
   data_sharing = "none",
+  
   -- extra JVM options for the server, e.g. { "-Xmx4g" }
   jvm_args = {},
+
   -- Go SDK to analyze with; nil lets the server find `go` on PATH
   goroot = nil,
+
   -- e.g. "integration,linux"
   build_tags = nil,
+  
   -- e.g. { "-tags=integration" }; only -tags is read
   build_flags = nil,
   filetypes = { "go", "gomod", "gowork" },
+
   -- merged over the generated vim.lsp.config
   lsp = {},
 })

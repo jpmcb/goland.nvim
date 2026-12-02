@@ -143,10 +143,17 @@ local function import_log(_, params)
   end
 end
 
----@param params any
+---@class Goland.BuildOutput
+---@field buildId string
+---@field category 'stdout'|'stderr'|'system'
+---@field line string
+
+---@param params Goland.BuildOutput
 local function build_output(_, params)
-  if type(params) ~= 'table' then return end
-  Log.append(params.text or params.message or params.output)
+  if type(params) ~= 'table' or type(params.line) ~= 'string' then return end
+  -- stdout is the bulk of a build and stays unprefixed; errors and system lines are worth marking.
+  local marked = params.category == 'stderr' or params.category == 'system'
+  Log.append((marked and ('[' .. params.category .. '] ') or '') .. params.line)
 end
 
 ---@param params any

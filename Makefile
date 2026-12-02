@@ -14,13 +14,23 @@ test-unit: ## Run the unit tests; no server or network needed
 test: test-unit ## Run the unit tests, then the smoke test against the real server
 	nvim --headless --clean -l test/smoke.lua
 
+.PHONY: e2e
+e2e: ## Open the Go module in test/e2e with only this plugin loaded and its own data in .e2e/
+	XDG_DATA_HOME=$(CURDIR)/.e2e/data \
+	XDG_STATE_HOME=$(CURDIR)/.e2e/state \
+	nvim --clean -u test/e2e/config/init.lua test/e2e/main.go
+
+.PHONY: e2e-clean
+e2e-clean: ## Cleans up e2e state and resources
+	rm -rf .e2e/
+
 .PHONY: lint
 lint: ## Run selene, the Lua linter
 	selene lua test scripts
 
 .PHONY: fmt
 fmt: ## Format the Lua sources with stylua
-	stylua lua test scripts
+	stylua lua test test/e2e/config scripts
 
 .PHONY: fmt-check
 fmt-check: ## Check that the Lua sources are formatted with stylua

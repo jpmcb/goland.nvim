@@ -44,6 +44,31 @@ It needs an installed server and an accepted `:GolandEula`, so CI does not run i
 project import, hover, definition, implementation, references, symbols, completion,
 diagnostics, code actions, formatting, and shutdown.
 
+# Trying it by hand
+
+`make e2e` opens the small Go module in `test/e2e` in a Neovim that loads only this checkout,
+without your own config or plugins:
+
+```sh
+make e2e
+```
+
+It sets `XDG_DATA_HOME` and `XDG_STATE_HOME` to `.e2e/` in the checkout, which git ignores. The
+server it installs and the agreement it records stay there, apart from your everyday Neovim, so
+the first run always starts from nothing: `:GolandInstall`, then `:GolandEula`, then the client
+attaches. `:GolandUninstall` resets that state from inside the editor; `rm -rf .e2e` does the
+same from the shell. The server's own index still goes to the JetBrains cache directory.
+
+There is no other plugin in this Neovim, so everything goes through the built-in LSP client:
+
+- Problems the server reports show as text at the end of the line, which the e2e config turns
+  on. `]d` and `[d` jump between them, `<C-w>d` opens the full message, and
+  `:lua vim.diagnostic.setqflist()` lists them all.
+- `K` shows hover, `<C-]>` goes to the definition, `grr` lists references, `gra` offers code
+  actions and `grn` renames.
+- When the client does not attach, `:checkhealth goland` and `:checkhealth vim.lsp` say why.
+  `:GolandLog` shows the project import, and the LSP log is `.e2e/state/nvim/lsp.log`.
+
 # Project map
 
 | Path | Responsibility |
@@ -58,6 +83,7 @@ diagnostics, code actions, formatting, and shutdown.
 | `lua/goland/health.lua` | `:checkhealth goland` |
 | `test/unit.lua` | No-server/no-network tests in a throwaway XDG tree |
 | `test/smoke.lua` | Live-server smoke test |
+| `test/e2e/` | Go module and minimal config that `make e2e` opens |
 | `scripts/gendoc.lua` | README to Vim help generator |
 
 In general, the following should _NEVER_ change:

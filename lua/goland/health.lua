@@ -49,18 +49,11 @@ function M.check()
     health.error(target_err)
   end
 
-  for _, tool in ipairs({ 'curl', 'tar' }) do
+  for _, tool in ipairs({ 'curl', 'unzip', 'tar' }) do
     if executable(tool) then
       health.ok(tool .. ' found')
     else
       health.error(tool .. ' is not on PATH; it is needed to install the server')
-    end
-  end
-  if vim.uv.os_uname().sysname == 'Linux' then
-    if executable('unzip') then
-      health.ok('unzip found')
-    else
-      health.error('unzip is not on PATH; it is needed to unpack the Linux server archive')
     end
   end
   if executable('sha256sum') or executable('shasum') then

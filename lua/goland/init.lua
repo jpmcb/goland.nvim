@@ -55,7 +55,7 @@ end
 local function start(once)
   local function notify(key, message, level)
     if once then
-      notify_once(key, message, level)
+      notify_once(key, message, math.min(level, vim.log.levels.WARN))
     else
       Util.notify(message, level)
     end
@@ -157,6 +157,51 @@ function M.server_restart()
   M.server_stop(M.start)
 end
 
+--- Removes the downloaded server and the recorded license acceptance, then calls `done`.
+---
+--- The shared servers this editor is attached to are stopped first, since their files are about to
+--- go. Afterwards the plugin stays idle until `:GolandInstall`, also when the removal failed half
+--- way: a server must not start from a partly deleted bundle. The index the server keeps in the
+--- JetBrains cache directory is not this plugin's and is left alone.
+---@param done? fun(err: string|nil)
+function M.uninstall(done)
+  if type(done) ~= 'function' then done = nil end
+  -- Checked before anything is stopped: an install that finishes later would start a server again.
+  if Bundle.installing() then
+    local err = 'an install is running; wait for it to finish'
+    Util.notify('could not uninstall: ' .. err, vim.log.levels.ERROR)
+    if done then done(err) end
+    return
+  end
+  stopped = true
+
+  local function remove()
+    local removed, err = Bundle.uninstall()
+    if not removed then
+      Util.notify('could not uninstall: ' .. err, vim.log.levels.ERROR)
+    else
+      local forgotten
+      forgotten, err = Eula.forget()
+      Log.clear()
+      -- A later Go buffer should say again that nothing is installed.
+      warned = {}
+      auto_install_started = false
+      if forgotten then
+        Util.notify('removed the language server and the license acceptance. Run :GolandInstall to start over.')
+      else
+        Util.notify('removed the language server, but not the license acceptance: ' .. err, vim.log.levels.ERROR)
+      end
+    end
+    if done then done(err) end
+  end
+
+  if has_clients() then
+    Lsp.stop(remove)
+  else
+    Lsp.detach(remove)
+  end
+end
+
 --- Opens the license agreement and starts the server when it is accepted.
 local function open_eula()
   local launcher = M.launcher()
@@ -178,6 +223,10 @@ local function create_commands()
   command('GolandServerRestart', M.server_restart, {
     desc = 'Restart the shared GoLand server; requires an attached client',
   })
+  command('GolandUninstall', function(args)
+    local question = 'Remove the GoLand language server and the license acceptance?'
+    if args.bang or vim.fn.confirm(question, '&Yes\n&No', 2) == 1 then M.uninstall() end
+  end, { bang = true, desc = 'Remove the GoLand language server and the license acceptance; ! skips the question' })
   command('GolandLog', Log.show, { desc = 'Show project import and build output of the GoLand language server' })
   command('GolandEula', open_eula, { desc = 'Read and accept the JetBrains license agreement' })
 end

@@ -150,7 +150,8 @@ local function run(cmd)
   local result = coroutine.yield()
   if result.code ~= 0 then
     local detail = vim.trim(result.stderr or '')
-    local reason = result.signal and ('signal %d'):format(result.signal) or ('exit code %d'):format(result.code)
+    local reason = (result.signal or 0) ~= 0 and ('signal %d'):format(result.signal)
+      or ('exit code %d'):format(result.code)
     error(('%s failed (%s)%s'):format(cmd[1], reason, detail ~= '' and (': ' .. detail) or ''), 0)
   end
   return result
@@ -173,14 +174,15 @@ local function sha256_of(path)
   return (run(cmd).stdout:match('^(%x+)') or ''):lower()
 end
 
---- Reads one file out of a zip archive. bsdtar (macOS) reads zip; GNU tar does not, so `unzip`
---- comes first and tar is only the fallback.
+--- Reads one file out of a zip archive.
+---
+--- Zip archives always go through `unzip`: whether `tar` reads them depends on which tar is first
+--- on PATH (bsdtar does, GNU tar does not).
 ---@param archive string
 ---@param member string
 ---@return string
 local function read_from_zip(archive, member)
-  if vim.fn.executable('unzip') == 1 then return run({ 'unzip', '-p', archive, member }).stdout end
-  return run({ 'tar', '-xOf', archive, member }).stdout
+  return run({ 'unzip', '-p', archive, member }).stdout
 end
 
 --- Finds the bundle inside an unpacked archive. Depending on the archive it is either the
@@ -206,13 +208,8 @@ local function extract(archive, dest)
   local lower = archive:lower()
   if lower:match('%.tar%.gz$') or lower:match('%.tgz$') then
     run({ 'tar', '-xzf', archive, '-C', dest })
-  elseif uv.os_uname().sysname == 'Darwin' then
-    -- bsdtar, which ships with macOS, also reads zip archives.
-    run({ 'tar', '-xf', archive, '-C', dest })
-  elseif vim.fn.executable('unzip') == 1 then
-    run({ 'unzip', '-q', archive, '-d', dest })
   else
-    error('unzip is not on PATH, so a .sit archive cannot be unpacked', 0)
+    run({ 'unzip', '-q', archive, '-d', dest })
   end
   local bundle = find_bundle(dest)
   if not bundle then error('the archive holds no bin/intellij-server', 0) end
@@ -236,7 +233,9 @@ end
 ---@param report fun(message: string)
 ---@return Goland.Bundle
 local function do_install(report)
-  if vim.fn.executable('curl') ~= 1 then error('curl is not on PATH', 0) end
+  for _, tool in ipairs({ 'curl', 'unzip' }) do
+    if vim.fn.executable(tool) ~= 1 then error(tool .. ' is not on PATH', 0) end
+  end
   local target, target_err = M.target()
   if not target then error(target_err, 0) end
 
@@ -317,6 +316,24 @@ local function do_install(report)
 end
 
 local installing = false
+
+--- Removes everything this plugin downloaded: every server build, the manifest and any leftover
+--- download. The caller stops the servers first; a running server would lose its files.
+---@return boolean
+function M.installing()
+  return installing
+end
+
+---@return boolean ok, string|nil err
+function M.uninstall()
+  if installing then return false, 'an install is running' end
+  local root = M.root()
+  -- The directory is deleted recursively, so only ever the one this plugin created.
+  if vim.fs.basename(root) ~= 'goland' then return false, 'unexpected data directory ' .. root end
+  if not uv.fs_stat(root) then return true end
+  if vim.fn.delete(root, 'rf') ~= 0 then return false, 'could not remove ' .. root end
+  return true
+end
 
 --- Installs the latest published server, or does nothing when it is already installed.
 ---

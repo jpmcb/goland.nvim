@@ -19,7 +19,7 @@ extension for VS Code and Cursor, under Neovim's built-in LSP client.
 ## Requirements
 
 - Neovim 0.12 or newer
-- `curl` and `tar`, plus `unzip` on Linux
+- `curl`, `unzip` and `tar`
 - `shasum` or `sha256sum`
 - [Go](https://go.dev/dl/), with `go` on your `PATH`
 - About 800 MB of disk space for the server and 2 GB of free memory while it runs
@@ -114,10 +114,11 @@ opts = {
 | `:GolandStop`          | Detach this editor's clients; shared servers keep running             |
 | `:GolandServerStop`    | Stop the shared servers; requires an attached client                  |
 | `:GolandServerRestart` | Restart the shared servers; requires an attached client               |
+| `:GolandUninstall`     | Remove the server and the license acceptance; `!` skips the question  |
 | `:GolandLog`           | Show the project import and build output                              |
 
 From Lua, `require("goland")` exposes `.install()`, `.start()`, `.stop()`, `.server_stop()`,
-and `.server_restart()`.
+`.server_restart()` and `.uninstall()`.
 
 `:GolandStart` and `:GolandStop` attach and detach every `goland` client in this editor,
 across projects, and leave the shared servers running.
@@ -126,6 +127,13 @@ The `Server` commands talk to the shared daemon through an attached client. When
 detached they warn and do nothing, so run `:GolandStart` first. They affect every editor on the
 workspace: other editors lose the old server and must restart or reopen their clients.
 `:GolandInstall` uses the same shared restart when it switches builds and a client is attached.
+
+`:GolandUninstall` removes everything the plugin stored: the downloaded server in
+`stdpath("data")/goland` and the recorded license acceptance in `stdpath("state")/goland`. It
+first stops the shared servers this editor is attached to, then stays idle until you run
+`:GolandInstall` again, which also means accepting the agreement again. A server that only
+another editor is attached to cannot be reached, so stop it there first. The index under the
+JetBrains cache directory belongs to the server and is left in place.
 
 The plugin fires a `User` autocommand with the pattern `GolandImport` when a project import
 ends. Its `data.phase` is `FINISHED`, `CANCELLED` or `FAILED`.

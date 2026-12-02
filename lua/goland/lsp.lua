@@ -208,10 +208,22 @@ function M.config()
   return vim.tbl_deep_extend('force', config, options.lsp)
 end
 
---- Registers the config and enables the client for Go buffers.
+--- Tracks whether this module enabled the config.
+local enabled = false
+
+--- Whether this module enabled the config.
+---@return boolean
+function M.is_enabled()
+  return enabled
+end
+
+--- Registers the config and enables the client for configured buffers.
 function M.start()
   vim.lsp.config(M.client_name, M.config())
+  if enabled then return end
+
   vim.lsp.enable(M.client_name)
+  enabled = true
 end
 
 ---@param pid integer
@@ -258,6 +270,7 @@ function M.stop(done)
   local function wait()
     -- Only now: disabling stops the clients, and they had to carry the stop request first.
     vim.lsp.enable(M.client_name, false)
+    enabled = false
     wait_for_exit(pids, function()
       if finished then return end
       finished = true

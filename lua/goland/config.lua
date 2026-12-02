@@ -9,7 +9,7 @@ M.data_sharing = { 'full', 'anonymous', 'none' }
 
 ---@class Goland.Config
 ---@field server_path? string a bundle directory or its `bin/intellij-server`
----@field auto_install boolean download the server on first start when `server_path` is unset
+---@field auto_install boolean download on the first configured buffer instead of on `:GolandInstall`
 ---@field region? 'africa'|'americas'|'apac'|'china'|'europe'|'middle_east'|'oceania'
 ---@field data_sharing 'full'|'anonymous'|'none' usage statistics sent to JetBrains
 ---@field jvm_args string[] extra JVM options for the server, e.g. `{ '-Xmx4g' }`
@@ -24,7 +24,7 @@ M.data_sharing = { 'full', 'anonymous', 'none' }
 function M.defaults()
   return {
     server_path = nil,
-    auto_install = true,
+    auto_install = false,
     region = nil,
     data_sharing = 'none',
     jvm_args = {},

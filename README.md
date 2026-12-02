@@ -18,7 +18,7 @@ extension for VS Code and Cursor, under Neovim's built-in LSP client.
 
 ## Requirements
 
-- Neovim 0.11 or newer
+- Neovim 0.12 or newer
 - `curl` and `tar`, plus `unzip` on Linux
 - `shasum` or `sha256sum`
 - [Go](https://go.dev/dl/), with `go` on your `PATH`

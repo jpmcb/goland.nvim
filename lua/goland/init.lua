@@ -193,8 +193,8 @@ end
 
 ---@param opts? Goland.Config
 function M.setup(opts)
-  if vim.fn.has('nvim-0.11') ~= 1 then
-    Util.notify('Neovim 0.11 or newer is required', vim.log.levels.ERROR)
+  if vim.fn.has('nvim-0.12') ~= 1 then
+    Util.notify('Neovim 0.12 or newer is required', vim.log.levels.ERROR)
     return
   end
 

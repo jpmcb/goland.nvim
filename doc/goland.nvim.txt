@@ -38,7 +38,7 @@ Table of Contents                              *goland.nvim-table-of-contents*
 ==============================================================================
 2. Requirements                                     *goland.nvim-requirements*
 
-- Neovim 0.11 or newer
+- Neovim 0.12 or newer
 - `curl` and `tar`, plus `unzip` on Linux
 - `shasum` or `sha256sum`
 - Go <https://go.dev/dl/>, with `go` on your `PATH`

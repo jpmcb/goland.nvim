@@ -210,8 +210,6 @@ end
 
 --- Whether this module enabled the config.
 local enabled = false
---- Whether a one-shot VimEnter replay is already scheduled.
-local vim_enter_pending = false
 
 --- Registers the config and enables the client for configured buffers.
 function M.start()
@@ -220,19 +218,6 @@ function M.start()
 
   vim.lsp.enable(M.client_name)
   enabled = true
-
-  -- Neovim 0.11 only replays FileType for existing buffers after VimEnter, so a plugin loaded
-  -- on `ft` during startup would otherwise miss the buffer that triggered it.
-  if vim.v.vim_did_enter == 0 and not vim_enter_pending then
-    vim_enter_pending = true
-    vim.api.nvim_create_autocmd('VimEnter', {
-      once = true,
-      callback = function()
-        vim_enter_pending = false
-        if enabled then vim.lsp.enable(M.client_name) end
-      end,
-    })
-  end
 end
 
 ---@param pid integer

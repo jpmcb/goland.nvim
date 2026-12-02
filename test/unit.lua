@@ -450,8 +450,8 @@ do
   vim.cmd('GolandStop!')
   equal('GolandStop! stops the shared server', forces, 1)
 
-  goland.start()
-  equal('an explicit start clears the stop', starts, 1)
+  vim.cmd('GolandStart')
+  equal(':GolandStart clears the stop', starts, 1)
 
   vim.cmd('GolandRestart')
   vim.cmd('enew')

@@ -149,6 +149,7 @@ local function create_commands()
   local command = vim.api.nvim_create_user_command
 
   command('GolandInstall', M.install, { desc = 'Install or update the GoLand language server and restart it' })
+  command('GolandStart', M.start, { desc = 'Start the GoLand clients in this editor' })
   command('GolandRestart', function(args)
     if args.bang then
       M.restart_shared()

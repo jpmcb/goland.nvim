@@ -22,7 +22,7 @@ end
 
 local function finish()
   local stopped = false
-  require('goland').stop_shared(function()
+  require('goland').server_stop(function()
     stopped = true
   end)
   vim.wait(40000, function()

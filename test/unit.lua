@@ -385,17 +385,23 @@ do
   vim.bo.filetype = 'gomod'
   equal('auto install runs once per session', installs, 1)
 
-  local original_restart = goland.restart
+  local original_server_restart = goland.server_restart
+  local original_get_clients = vim.lsp.get_clients
   local shared_restarts = 0
-  goland.restart = function()
+  goland.server_restart = function()
     shared_restarts = shared_restarts + 1
+  end
+  vim.lsp.get_clients = function(filter)
+    if filter and filter.name == 'goland' then return { {} } end
+    return original_get_clients(filter)
   end
   bundle.install = function(_, done)
     if done then done(nil, { version = 'new', fresh = true }) end
   end
   goland.install()
-  equal('a fresh install restarts the shared server', shared_restarts, 1)
-  goland.restart = original_restart
+  equal('a fresh install restarts the shared server when attached', shared_restarts, 1)
+  goland.server_restart = original_server_restart
+  vim.lsp.get_clients = original_get_clients
   restore()
   bundle.install = original_install
 
@@ -419,11 +425,13 @@ do
   Lsp.is_enabled = original_is_enabled
   goland.launcher = original_launcher
 
-  -- Stop detaches, start attaches again, and restart replaces the shared server.
+  -- Stop detaches; server commands require an attached client.
   reset_buffers()
   clear_autocmds()
   set_fake_eula(true)
   local original_start, original_detach, original_stop = Lsp.start, Lsp.detach, Lsp.stop
+  local original_clients = vim.lsp.get_clients
+  local attached = false
   local starts, detaches, forces = 0, 0, 0
   Lsp.start = function()
     starts = starts + 1
@@ -436,6 +444,10 @@ do
     forces = forces + 1
     if done then vim.defer_fn(done, 50) end
   end
+  vim.lsp.get_clients = function(filter)
+    if filter and filter.name == 'goland' then return attached and { {} } or {} end
+    return original_clients(filter)
+  end
   notifications, restore = capture_notifications()
   fresh_goland().setup({ server_path = installed_dir, auto_install = false })
   equal('the stop probe starts quiet', #notifications, 0)
@@ -447,20 +459,37 @@ do
   vim.bo.filetype = 'go'
   equal('a stopped plugin ignores a configured buffer', starts, 0)
 
+  vim.cmd('GolandServerStop')
+  equal('GolandServerStop warns when detached', #notifications, 1)
+  equal('GolandServerStop leaves the server alone when detached', forces, 0)
+
+  vim.cmd('GolandServerRestart')
+  equal('GolandServerRestart warns when detached', #notifications, 2)
+  equal('GolandServerRestart leaves the server alone when detached', forces, 0)
+  check(
+    'the detached warning names :GolandStart',
+    notifications[2] and notifications[2][1]:find(':GolandStart', 1, true) ~= nil
+  )
+
+  attached = true
   vim.cmd('GolandStart')
   equal(':GolandStart clears the stop', starts, 1)
 
-  vim.cmd('GolandRestart')
-  equal('GolandRestart stops the shared server', forces, 1)
+  vim.cmd('GolandServerRestart')
+  equal('GolandServerRestart stops the shared server', forces, 1)
   vim.cmd('enew')
   vim.bo.filetype = 'go'
-  equal('GolandRestart does not start before the shared server exits', starts, 1)
+  equal('GolandServerRestart does not start before the shared server exits', starts, 1)
   vim.wait(1000, function()
     return starts == 2
   end, 20)
-  equal('GolandRestart starts after the shared server exits', starts, 2)
+  equal('GolandServerRestart starts after the shared server exits', starts, 2)
+
+  vim.cmd('GolandServerStop')
+  equal('GolandServerStop stops the shared server when attached', forces, 2)
   restore()
   Lsp.start, Lsp.detach, Lsp.stop = original_start, original_detach, original_stop
+  vim.lsp.get_clients = original_clients
 end
 
 vim.fn.delete(sandbox, 'rf')

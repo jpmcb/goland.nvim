@@ -276,8 +276,8 @@ end
 --- Stops the shared servers, then this editor's clients, and calls `done`.
 ---
 --- `intellij/stopServer` ends the daemon for every editor on the workspace and answers with its
---- pid, whose exit is awaited so a new server can take the index. This is what `:GolandRestart`
---- and `:GolandInstall` use.
+--- pid, whose exit is awaited so a new server can take the index. This is what the `Server`
+--- commands and `:GolandInstall` use.
 ---@param done? fun()
 function M.stop(done)
   local clients = vim.lsp.get_clients({ name = M.client_name })

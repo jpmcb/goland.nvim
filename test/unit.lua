@@ -265,15 +265,50 @@ end
 -- Startup behavior -----------------------------------------------------------------------------
 
 do
-  local notifications = {}
   local original_notify = vim.notify
-  vim.notify = function(message, level)
-    notifications[#notifications + 1] = { message, level }
+
+  local function capture_notifications()
+    local notifications = {}
+    vim.notify = function(message, level)
+      notifications[#notifications + 1] = { message, level }
+    end
+    return notifications, function()
+      vim.notify = original_notify
+    end
   end
 
-  vim.cmd('enew')
-  vim.bo.filetype = ''
-  goland.setup({ auto_install = false })
+  local function reset_buffers()
+    vim.cmd('enew')
+    local keep = vim.api.nvim_get_current_buf()
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      if buf ~= keep and vim.api.nvim_buf_is_valid(buf) then pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
+    end
+    vim.bo.filetype = ''
+  end
+
+  local function clear_autocmds()
+    vim.api.nvim_create_augroup('goland.nvim', { clear = true })
+  end
+
+  local function fresh_goland()
+    package.loaded['goland'] = nil
+    goland = require('goland')
+    return goland
+  end
+
+  local function set_fake_eula(accepted)
+    local text = 'test agreement\n'
+    write(vim.fs.joinpath(installed_dir, 'EULA.txt'), text)
+    local record = vim.fs.joinpath(vim.fn.stdpath('state'), 'goland', 'eula-accepted')
+    vim.fn.mkdir(vim.fs.dirname(record), 'p')
+    vim.fn.writefile({ accepted and vim.fn.sha256(text):sub(1, 16) or 'not-the-hash' }, record)
+  end
+
+  -- Missing server: quiet setup, one warning for buffers, explicit start still speaks.
+  reset_buffers()
+  clear_autocmds()
+  local notifications, restore = capture_notifications()
+  fresh_goland().setup({ auto_install = false })
   equal('setup does not start or notify', #notifications, 0)
 
   vim.cmd('enew')
@@ -289,7 +324,106 @@ do
   vim.bo.filetype = 'gomod'
   equal('the missing-server message appears once per session', #notifications, 1)
 
-  vim.notify = original_notify
+  goland.start()
+  equal('an explicit start is not once-only', #notifications, 2)
+  restore()
+
+  -- setup() with a configured buffer already open.
+  reset_buffers()
+  clear_autocmds()
+  vim.bo.filetype = 'go'
+  notifications, restore = capture_notifications()
+  fresh_goland().setup({ auto_install = false })
+  equal('setup starts for an already open configured buffer', #notifications, 1)
+  equal('the existing-buffer warning is an error', notifications[1] and notifications[1][2], vim.log.levels.ERROR)
+  restore()
+
+  -- Unaccepted agreement: once for buffer events, again for an explicit start.
+  reset_buffers()
+  clear_autocmds()
+  set_fake_eula(false)
+  notifications, restore = capture_notifications()
+  fresh_goland().setup({ server_path = installed_dir, auto_install = false })
+  equal('setup with an unaccepted agreement is quiet', #notifications, 0)
+
+  vim.cmd('enew')
+  vim.bo.filetype = 'go'
+  equal('an unaccepted agreement warns', #notifications, 1)
+  equal('the agreement warning is a warning', notifications[1] and notifications[1][2], vim.log.levels.WARN)
+  check(
+    'the agreement warning names :GolandEula',
+    notifications[1] and notifications[1][1]:find(':GolandEula', 1, true) ~= nil
+  )
+
+  vim.cmd('enew')
+  vim.bo.filetype = 'gomod'
+  equal('the agreement warning appears once per session', #notifications, 1)
+
+  goland.start()
+  equal('an explicit start repeats the agreement warning', #notifications, 2)
+  restore()
+
+  -- auto_install starts exactly one download, on the first configured buffer.
+  reset_buffers()
+  clear_autocmds()
+  local bundle = require('goland.bundle')
+  local original_install = bundle.install
+  local installs = 0
+  bundle.install = function(_, done)
+    installs = installs + 1
+    if done then done(nil, { version = 'test', fresh = false }) end
+  end
+  notifications, restore = capture_notifications()
+  fresh_goland().setup({ auto_install = true })
+  equal('auto install does not run at setup', installs, 0)
+
+  vim.cmd('enew')
+  vim.bo.filetype = 'go'
+  equal('auto install runs on the first configured buffer', installs, 1)
+
+  vim.cmd('enew')
+  vim.bo.filetype = 'gomod'
+  equal('auto install runs once per session', installs, 1)
+  restore()
+  bundle.install = original_install
+
+  -- Stop sticks against FileType events; start and restart clear it.
+  reset_buffers()
+  clear_autocmds()
+  set_fake_eula(true)
+  local original_start, original_stop = Lsp.start, Lsp.stop
+  local starts, stops = 0, 0
+  Lsp.start = function()
+    starts = starts + 1
+  end
+  Lsp.stop = function(done)
+    stops = stops + 1
+    if done then vim.defer_fn(done, 50) end
+  end
+  notifications, restore = capture_notifications()
+  fresh_goland().setup({ server_path = installed_dir, auto_install = false })
+  equal('the stop probe starts quiet', #notifications, 0)
+
+  goland.stop()
+  equal('stop reaches the LSP layer', stops, 1)
+  vim.cmd('enew')
+  vim.bo.filetype = 'go'
+  equal('a stopped plugin ignores a configured buffer', starts, 0)
+
+  goland.start()
+  equal('an explicit start clears the stop', starts, 1)
+
+  goland.stop()
+  goland.restart()
+  vim.cmd('enew')
+  vim.bo.filetype = 'go'
+  equal('a restart does not start before the old server exits', starts, 1)
+  vim.wait(1000, function()
+    return starts == 2
+  end, 20)
+  equal('restart starts after the old server exits', starts, 2)
+  restore()
+  Lsp.start, Lsp.stop = original_start, original_stop
 end
 
 vim.fn.delete(sandbox, 'rf')

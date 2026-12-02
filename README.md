@@ -45,8 +45,8 @@ require("goland").setup({})
 
 Installation is explicit. Run `:GolandInstall` to download the server (about 280 MB) into
 `stdpath("data")/goland`, then run `:GolandEula` to read the agreement and press `a` to accept
-it. The server starts the next time you open a Go file inside a project. Nothing is downloaded
-until you run `:GolandInstall`, unless you set `auto_install` yourself.
+it. Once accepted, the server attaches to Go buffers, including ones already open. Nothing is
+downloaded until you run `:GolandInstall`, unless you set `auto_install` yourself.
 
 Disable `gopls` for Go buffers first. Two language servers on one buffer answer everything
 twice, and the plugin warns when it sees both attached.

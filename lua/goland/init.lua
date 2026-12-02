@@ -17,6 +17,8 @@ local M = {}
 local warned = {}
 --- An automatic download is attempted once, so opening several buffers cannot start several.
 local auto_install_started = false
+--- Set by `M.stop()` so a FileType autocmd cannot restart the client while it is stopping.
+local stopped = false
 
 ---@param key string
 ---@param message string
@@ -39,27 +41,36 @@ function M.options()
   return vim.deepcopy(Config.get())
 end
 
---- Starts serving configured buffers, installing the server or asking for the agreement first.
-function M.start()
+--- Starts the client, or explains what is missing. `once` keeps repeated buffer events quiet.
+---@param once boolean
+local function start(once)
+  local function notify(key, message, level)
+    if once then
+      notify_once(key, message, level)
+    else
+      Util.notify(message, level)
+    end
+  end
+
   local launcher = M.launcher()
   if not launcher then
     local options = Config.get()
     if options.server_path then
-      notify_once('server_path', 'no executable server at ' .. options.server_path, vim.log.levels.ERROR)
+      notify('server_path', 'no executable server at ' .. options.server_path, vim.log.levels.ERROR)
     elseif options.auto_install then
       if not auto_install_started then
         auto_install_started = true
         M.install()
       end
     else
-      notify_once('missing', 'no language server is installed. Run :GolandInstall.', vim.log.levels.ERROR)
+      notify('missing', 'no language server is installed. Run :GolandInstall.', vim.log.levels.ERROR)
     end
     return
   end
 
   local server_dir = Bundle.server_dir(launcher)
   if not Eula.accepted(server_dir) then
-    notify_once(
+    notify(
       'eula:' .. server_dir,
       'the server needs you to accept the JetBrains license agreement. Run :GolandEula to read it.',
       vim.log.levels.WARN
@@ -68,6 +79,12 @@ function M.start()
   end
 
   Lsp.start()
+end
+
+--- Starts serving configured buffers, installing the server or asking for the agreement first.
+function M.start()
+  stopped = false
+  start(false)
 end
 
 --- Downloads the latest server build, then starts or restarts on it.
@@ -95,6 +112,7 @@ end
 ---@param done? fun()
 function M.stop(done)
   if type(done) ~= 'function' then done = nil end
+  stopped = true
   Lsp.stop(done)
 end
 
@@ -127,11 +145,12 @@ end
 --- Starts the client for `buf` when it is a configured filetype.
 ---@param buf integer
 local function start_for_buffer(buf)
+  if stopped then return end
   if not vim.api.nvim_buf_is_loaded(buf) then return end
-  if vim.tbl_contains(Config.get().filetypes, vim.bo[buf].filetype) then M.start() end
+  if vim.tbl_contains(Config.get().filetypes, vim.bo[buf].filetype) then start(true) end
 end
 
---- Two servers on one buffer answer everything twice, so say so once instead of leaving it a puzzle.
+--- Watches for configured buffers and for a second Go server on the same buffer.
 local function create_autocmds()
   local group = vim.api.nvim_create_augroup('goland.nvim', { clear = true })
   local filetypes = Config.get().filetypes
@@ -149,11 +168,12 @@ local function create_autocmds()
   -- on `ft`, so start for the buffers that are already there.
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(buf) and vim.tbl_contains(filetypes, vim.bo[buf].filetype) then
-      M.start()
+      start_for_buffer(buf)
       break
     end
   end
 
+  -- Two servers on one buffer answer everything twice, so say so once instead of leaving it a puzzle.
   local warned_about_gopls = false
   vim.api.nvim_create_autocmd('LspAttach', {
     group = group,

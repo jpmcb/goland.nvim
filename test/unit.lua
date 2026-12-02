@@ -314,7 +314,7 @@ do
   vim.cmd('enew')
   vim.bo.filetype = 'go'
   equal('a configured buffer asks for the server', #notifications, 1)
-  equal('a missing server is an error', notifications[1] and notifications[1][2], vim.log.levels.ERROR)
+  equal('a missing server warns on a buffer', notifications[1] and notifications[1][2], vim.log.levels.WARN)
   check(
     'the missing-server message names the command',
     notifications[1] and notifications[1][1]:find('Run :GolandInstall', 1, true) ~= nil
@@ -326,6 +326,7 @@ do
 
   goland.start()
   equal('an explicit start is not once-only', #notifications, 2)
+  equal('an explicit start reports an error', notifications[2] and notifications[2][2], vim.log.levels.ERROR)
   restore()
 
   -- setup() with a configured buffer already open.
@@ -335,7 +336,7 @@ do
   notifications, restore = capture_notifications()
   fresh_goland().setup({ auto_install = false })
   equal('setup starts for an already open configured buffer', #notifications, 1)
-  equal('the existing-buffer warning is an error', notifications[1] and notifications[1][2], vim.log.levels.ERROR)
+  equal('the existing-buffer message is a warning', notifications[1] and notifications[1][2], vim.log.levels.WARN)
   restore()
 
   -- Unaccepted agreement: once for buffer events, again for an explicit start.

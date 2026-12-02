@@ -55,7 +55,7 @@ end
 local function start(once)
   local function notify(key, message, level)
     if once then
-      notify_once(key, message, level)
+      notify_once(key, message, math.min(level, vim.log.levels.WARN))
     else
       Util.notify(message, level)
     end

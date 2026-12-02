@@ -32,18 +32,11 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 {
   "jpmcb/goland.nvim",
   ft = { "go", "gomod", "gowork" },
-  cmd = {
-    "GolandInstall",
-    "GolandEula",
-    "GolandStart",
-    "GolandStop",
-    "GolandServerStop",
-    "GolandServerRestart",
-    "GolandLog",
-  },
   opts = {},
 }
 ```
+
+The plugin loads when you first open a Go file, and its commands exist from then on.
 
 Without a plugin manager, put the plugin on your `runtimepath` and call `setup()`:
 

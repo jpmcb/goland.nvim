@@ -150,7 +150,8 @@ local function run(cmd)
   local result = coroutine.yield()
   if result.code ~= 0 then
     local detail = vim.trim(result.stderr or '')
-    local reason = result.signal and ('signal %d'):format(result.signal) or ('exit code %d'):format(result.code)
+    local reason = (result.signal or 0) ~= 0 and ('signal %d'):format(result.signal)
+      or ('exit code %d'):format(result.code)
     error(('%s failed (%s)%s'):format(cmd[1], reason, detail ~= '' and (': ' .. detail) or ''), 0)
   end
   return result
@@ -173,6 +174,16 @@ local function sha256_of(path)
   return (run(cmd).stdout:match('^(%x+)') or ''):lower()
 end
 
+--- A tar that reads zip archives: bsdtar does, GNU tar does not.
+---
+--- macOS ships bsdtar as `/usr/bin/tar`, but `tar` on PATH can be GNU tar there, as in a Nix
+--- shell or with Homebrew's gnu-tar, so the system one is named by its path.
+---@return string|nil
+local function zip_capable_tar()
+  if uv.os_uname().sysname == 'Darwin' and vim.fn.executable('/usr/bin/tar') == 1 then return '/usr/bin/tar' end
+  if vim.fn.executable('bsdtar') == 1 then return 'bsdtar' end
+end
+
 --- Reads one file out of a zip archive. bsdtar (macOS) reads zip; GNU tar does not, so `unzip`
 --- comes first and tar is only the fallback.
 ---@param archive string
@@ -180,7 +191,9 @@ end
 ---@return string
 local function read_from_zip(archive, member)
   if vim.fn.executable('unzip') == 1 then return run({ 'unzip', '-p', archive, member }).stdout end
-  return run({ 'tar', '-xOf', archive, member }).stdout
+  local bsdtar = zip_capable_tar()
+  if not bsdtar then error('unzip is not on PATH, so the extension cannot be read', 0) end
+  return run({ bsdtar, '-xOf', archive, member }).stdout
 end
 
 --- Finds the bundle inside an unpacked archive. Depending on the archive it is either the
@@ -206,13 +219,12 @@ local function extract(archive, dest)
   local lower = archive:lower()
   if lower:match('%.tar%.gz$') or lower:match('%.tgz$') then
     run({ 'tar', '-xzf', archive, '-C', dest })
-  elseif uv.os_uname().sysname == 'Darwin' then
-    -- bsdtar, which ships with macOS, also reads zip archives.
-    run({ 'tar', '-xf', archive, '-C', dest })
+  elseif zip_capable_tar() then
+    run({ zip_capable_tar(), '-xf', archive, '-C', dest })
   elseif vim.fn.executable('unzip') == 1 then
     run({ 'unzip', '-q', archive, '-d', dest })
   else
-    error('unzip is not on PATH, so a .sit archive cannot be unpacked', 0)
+    error('neither bsdtar nor unzip is on PATH, so a .sit archive cannot be unpacked', 0)
   end
   local bundle = find_bundle(dest)
   if not bundle then error('the archive holds no bin/intellij-server', 0) end

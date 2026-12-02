@@ -59,6 +59,16 @@ the first run always starts from nothing: `:GolandInstall`, then `:GolandEula`, 
 attaches. `:GolandUninstall` resets that state from inside the editor; `rm -rf .e2e` does the
 same from the shell. The server's own index still goes to the JetBrains cache directory.
 
+There is no other plugin in this Neovim, so everything goes through the built-in LSP client:
+
+- Problems the server reports show as text at the end of the line, which the e2e config turns
+  on. `]d` and `[d` jump between them, `<C-w>d` opens the full message, and
+  `:lua vim.diagnostic.setqflist()` lists them all.
+- `K` shows hover, `<C-]>` goes to the definition, `grr` lists references, `gra` offers code
+  actions and `grn` renames.
+- When the client does not attach, `:checkhealth goland` and `:checkhealth vim.lsp` say why.
+  `:GolandLog` shows the project import, and the LSP log is `.e2e/state/nvim/lsp.log`.
+
 # Project map
 
 | Path | Responsibility |

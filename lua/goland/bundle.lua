@@ -318,6 +318,19 @@ end
 
 local installing = false
 
+--- Removes everything this plugin downloaded: every server build, the manifest and any leftover
+--- download. The caller stops the servers first; a running server would lose its files.
+---@return boolean ok, string|nil err
+function M.uninstall()
+  if installing then return false, 'an install is running' end
+  local root = M.root()
+  -- The directory is deleted recursively, so only ever the one this plugin created.
+  if vim.fs.basename(root) ~= 'goland' then return false, 'unexpected data directory ' .. root end
+  if not uv.fs_stat(root) then return true end
+  if vim.fn.delete(root, 'rf') ~= 0 then return false, 'could not remove ' .. root end
+  return true
+end
+
 --- Installs the latest published server, or does nothing when it is already installed.
 ---
 --- Only one install runs at a time; a second call reports that instead of racing the first.

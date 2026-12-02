@@ -62,6 +62,15 @@ local function record(hash)
   vim.fn.writefile({ hash }, path)
 end
 
+--- Forgets the acceptance, so the agreement has to be accepted again before a server starts.
+---@return boolean ok, string|nil err
+function M.forget()
+  local dir = vim.fs.dirname(record_path())
+  if vim.fn.isdirectory(dir) ~= 1 then return true end
+  if vim.fn.delete(dir, 'rf') ~= 0 then return false, 'could not remove ' .. dir end
+  return true
+end
+
 --- Shows the agreement and records the acceptance when the user presses `a`.
 ---
 --- Closing the tab without accepting leaves the server unstartable, so nothing is recorded.

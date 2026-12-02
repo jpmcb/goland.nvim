@@ -492,6 +492,97 @@ do
   vim.lsp.get_clients = original_clients
 end
 
+-- Uninstall ------------------------------------------------------------------------------------
+
+do
+  local data_root = Bundle.root()
+  local state_dir = vim.fs.joinpath(vim.fn.stdpath('state'), 'goland')
+  local record = vim.fs.joinpath(state_dir, 'eula-accepted')
+  local manifest = vim.fs.joinpath(data_root, 'current.json')
+  local leftover = vim.fs.joinpath(data_root, 'tmp-1', 'server.zip')
+
+  local function seed()
+    write(vim.fs.joinpath(installed_dir, 'EULA.txt'), 'test agreement\n')
+    write(installed_launcher, '#!/bin/sh\n')
+    vim.uv.fs_chmod(installed_launcher, 493)
+    write(manifest, vim.json.encode({ version = '1.2.3', installed_at = 1 }))
+    write(leftover, 'partial download')
+    write(record, vim.fn.sha256('test agreement\n'):sub(1, 16) .. '\n')
+  end
+
+  local original_start, original_detach, original_stop = Lsp.start, Lsp.detach, Lsp.stop
+  local original_clients, original_notify = vim.lsp.get_clients, vim.notify
+  local attached = false
+  local starts, detaches, server_stops = 0, 0, 0
+  local notifications = {}
+  Lsp.start = function()
+    starts = starts + 1
+  end
+  Lsp.detach = function(done)
+    detaches = detaches + 1
+    if done then done() end
+  end
+  Lsp.stop = function(done)
+    server_stops = server_stops + 1
+    if done then done() end
+  end
+  vim.lsp.get_clients = function(filter)
+    if filter and filter.name == 'goland' then return attached and { {} } or {} end
+    return original_clients(filter)
+  end
+  vim.notify = function(message, level)
+    notifications[#notifications + 1] = { message, level }
+  end
+
+  vim.cmd('enew')
+  vim.api.nvim_create_augroup('goland.nvim', { clear = true })
+  package.loaded['goland'] = nil
+  goland = require('goland')
+  goland.setup({})
+
+  -- Detached: nothing to stop, everything removed.
+  seed()
+  check('the seeded server is found', goland.launcher() ~= nil)
+  local uninstall_err = 'not called'
+  goland.uninstall(function(err)
+    uninstall_err = err
+  end)
+  equal('uninstall reports no error', uninstall_err, nil)
+  equal('uninstall detaches when no client is attached', { detaches, server_stops }, { 1, 0 })
+  equal('uninstall removes the data directory', vim.uv.fs_stat(data_root), nil)
+  equal('uninstall removes the license acceptance', vim.uv.fs_stat(state_dir), nil)
+  equal('no launcher is left after uninstall', goland.launcher(), nil)
+
+  notifications = {}
+  vim.cmd('enew')
+  vim.bo.filetype = 'go'
+  equal('a Go buffer after uninstall neither starts nor nags', { starts, #notifications }, { 0, 0 })
+
+  goland.start()
+  check(
+    'an explicit start after uninstall asks for :GolandInstall',
+    notifications[1] ~= nil and notifications[1][1]:find(':GolandInstall', 1, true) ~= nil
+  )
+
+  -- Attached: the shared servers are stopped before their files go.
+  seed()
+  attached = true
+  vim.cmd('GolandUninstall!')
+  equal('GolandUninstall! stops the shared servers when attached', server_stops, 1)
+  equal('GolandUninstall! removes the data directory', vim.uv.fs_stat(data_root), nil)
+  attached = false
+
+  -- Uninstalling twice is not an error.
+  uninstall_err = 'not called'
+  goland.uninstall(function(err)
+    uninstall_err = err
+  end)
+  equal('uninstalling with nothing installed succeeds', uninstall_err, nil)
+
+  Lsp.start, Lsp.detach, Lsp.stop = original_start, original_detach, original_stop
+  vim.lsp.get_clients, vim.notify = original_clients, original_notify
+end
+
 vim.fn.delete(sandbox, 'rf')
 io.stdout:write(failures == 0 and 'ALL UNIT CHECKS PASSED\n' or (failures .. ' UNIT CHECK(S) FAILED\n'))
 os.exit(failures == 0 and 0 or 1)

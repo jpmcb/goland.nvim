@@ -14,6 +14,10 @@ test-unit: ## Run the unit tests; no server or network needed
 test: test-unit ## Run the unit tests, then the smoke test against the real server
 	nvim --headless --clean -l test/smoke.lua
 
+.PHONY: e2e
+e2e: ## Open the Go module in test/e2e with only this plugin loaded, to try it by hand
+	nvim --clean -u test/e2e/config/init.lua test/e2e/main.go
+
 .PHONY: lint
 lint: ## Run selene, the Lua linter
 	selene lua test scripts

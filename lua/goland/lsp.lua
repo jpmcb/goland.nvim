@@ -255,11 +255,29 @@ local function wait_for_exit(pids, done)
   )
 end
 
---- Stops this editor's clients and the shared servers behind them, then calls `done`.
+--- Stops this editor's clients and disables the config, leaving the shared servers running.
 ---
---- Stopping a client only ends its session: the daemon the router started keeps running for other
---- editors and holds the workspace index. `intellij/stopServer` makes it exit and answers with its
---- pid, whose exit is awaited so a new server can take the index.
+--- The client processes end, but the daemon the router started keeps serving other editors and
+--- holding the workspace index. This is the default `:GolandStop`.
+---@param done? fun()
+function M.detach(done)
+  vim.lsp.enable(M.client_name, false)
+  enabled = false
+  if not done then return end
+
+  local deadline = vim.uv.now() + STOP_TIMEOUT_MS
+  local function check()
+    if #vim.lsp.get_clients({ name = M.client_name }) == 0 or vim.uv.now() >= deadline then return done() end
+    vim.defer_fn(check, STOP_POLL_INTERVAL_MS)
+  end
+  check()
+end
+
+--- Stops the shared servers, then this editor's clients, and calls `done`.
+---
+--- `intellij/stopServer` ends the daemon for every editor on the workspace and answers with its
+--- pid, whose exit is awaited so a new server can take the index. This is what the `Server`
+--- commands and `:GolandInstall` use.
 ---@param done? fun()
 function M.stop(done)
   local clients = vim.lsp.get_clients({ name = M.client_name })

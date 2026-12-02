@@ -29,6 +29,15 @@ local function notify_once(key, message, level)
   Util.notify(message, level)
 end
 
+---@return boolean
+local function has_clients()
+  return #vim.lsp.get_clients({ name = Lsp.client_name }) > 0
+end
+
+local function warn_no_client()
+  Util.notify('no GoLand client is attached; run :GolandStart first to reach the shared server', vim.log.levels.WARN)
+end
+
 --- The launcher to run, or nil when no server is available yet.
 ---@return string|nil
 function M.launcher()
@@ -99,26 +108,53 @@ function M.install(done)
       Util.notify('the install finished without a server bundle', vim.log.levels.ERROR)
     elseif installed.fresh then
       Util.notify(('installed language server %s'):format(installed.version))
-      M.restart()
+      if has_clients() then
+        M.server_restart()
+      else
+        M.start()
+      end
     else
       Util.notify(('language server %s is already the latest'):format(installed.version))
-      if #vim.lsp.get_clients({ name = Lsp.client_name }) == 0 then M.start() end
+      if not has_clients() then M.start() end
     end
     if done then done(err) end
   end)
 end
 
---- Stops this editor's clients and the shared servers behind them, then calls `done`.
+--- Detaches this editor's clients and leaves the shared servers running for other editors.
 ---@param done? fun()
 function M.stop(done)
   if type(done) ~= 'function' then done = nil end
   stopped = true
+  Lsp.detach(done)
+end
+
+--- Stops the shared servers and this editor's clients. Other editors on those workspaces lose them.
+---
+--- The stop request travels over an attached client, so this warns and does nothing when this
+--- editor is detached.
+---@param done? fun()
+function M.server_stop(done)
+  if type(done) ~= 'function' then done = nil end
+  if not has_clients() then
+    warn_no_client()
+    if done then done() end
+    return
+  end
+  stopped = true
   Lsp.stop(done)
 end
 
---- Restarts the language server.
-function M.restart()
-  M.stop(M.start)
+--- Restarts the shared servers and this editor's clients. Other editors lose the old servers.
+---
+--- The shared server can only be stopped through an attached client, so this warns and does
+--- nothing when this editor is detached.
+function M.server_restart()
+  if not has_clients() then
+    warn_no_client()
+    return
+  end
+  M.server_stop(M.start)
 end
 
 --- Opens the license agreement and starts the server when it is accepted.
@@ -135,9 +171,13 @@ end
 local function create_commands()
   local command = vim.api.nvim_create_user_command
 
-  command('GolandInstall', M.install, { desc = 'Install or update the GoLand language server' })
-  command('GolandRestart', M.restart, { desc = 'Restart the GoLand language server' })
-  command('GolandStop', M.stop, { desc = 'Stop the GoLand language server' })
+  command('GolandInstall', M.install, { desc = 'Install or update the GoLand language server and restart it' })
+  command('GolandStart', M.start, { desc = 'Attach the GoLand clients in this editor' })
+  command('GolandStop', M.stop, { desc = 'Detach the GoLand clients from this editor' })
+  command('GolandServerStop', M.server_stop, { desc = 'Stop the shared GoLand server; requires an attached client' })
+  command('GolandServerRestart', M.server_restart, {
+    desc = 'Restart the shared GoLand server; requires an attached client',
+  })
   command('GolandLog', Log.show, { desc = 'Show project import and build output of the GoLand language server' })
   command('GolandEula', open_eula, { desc = 'Read and accept the JetBrains license agreement' })
 end

@@ -32,7 +32,15 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 {
   "jpmcb/goland.nvim",
   ft = { "go", "gomod", "gowork" },
-  cmd = { "GolandInstall", "GolandEula", "GolandLog", "GolandRestart", "GolandStop" },
+  cmd = {
+    "GolandInstall",
+    "GolandEula",
+    "GolandStart",
+    "GolandStop",
+    "GolandServerStop",
+    "GolandServerRestart",
+    "GolandLog",
+  },
   opts = {},
 }
 ```
@@ -105,16 +113,26 @@ opts = {
 
 ## Commands
 
-| Command          | Description                                                        |
-| ---------------- | ------------------------------------------------------------------ |
-| `:GolandInstall` | Install the server, or update to the latest build and restart      |
-| `:GolandEula`    | Read the JetBrains license agreement; `a` accepts, `q` closes      |
-| `:GolandRestart` | Stop the shared server of this project and start a new one         |
-| `:GolandStop`    | Stop the server                                                    |
-| `:GolandLog`     | Show the project import and build output                           |
+| Command                | Description                                                           |
+| ---------------------- | --------------------------------------------------------------------- |
+| `:GolandInstall`       | Install or update the server; restarts the shared server when attached |
+| `:GolandEula`          | Read the JetBrains license agreement; `a` accepts, `q` closes         |
+| `:GolandStart`         | Attach this editor's clients; starts a server if none runs            |
+| `:GolandStop`          | Detach this editor's clients; shared servers keep running             |
+| `:GolandServerStop`    | Stop the shared servers; requires an attached client                  |
+| `:GolandServerRestart` | Restart the shared servers; requires an attached client               |
+| `:GolandLog`           | Show the project import and build output                              |
 
-The same actions are available from Lua as `require("goland").install()`, `.start()`,
-`.stop()` and `.restart()`.
+From Lua, `require("goland")` exposes `.install()`, `.start()`, `.stop()`, `.server_stop()`,
+and `.server_restart()`.
+
+`:GolandStart` and `:GolandStop` attach and detach every `goland` client in this editor,
+across projects, and leave the shared servers running.
+
+The `Server` commands talk to the shared daemon through an attached client. When this editor is
+detached they warn and do nothing, so run `:GolandStart` first. They affect every editor on the
+workspace: other editors lose the old server and must restart or reopen their clients.
+`:GolandInstall` uses the same shared restart when it switches builds and a client is attached.
 
 The plugin fires a `User` autocommand with the pattern `GolandImport` when a project import
 ends. Its `data.phase` is `FINISHED`, `CANCELLED` or `FAILED`.

@@ -230,6 +230,14 @@ do
   equal('language id for go', config.get_language_id(nil, 'go'), 'go')
   check('cmd is the spawn function', type(config.cmd) == 'function')
   check('handlers are registered', type(config.handlers['intellij/importLog']) == 'function')
+  local build_output = config.handlers['intellij/buildOutput']
+  build_output(nil, { buildId = 'build-1', category = 'stdout', line = 'compiling main.go' })
+  build_output(nil, { buildId = 'build-1', category = 'stderr', line = 'main.go:3: undefined: missing' })
+  build_output(nil, { buildId = 'build-1', category = 'system', line = 'build finished' })
+  local log = Log.lines()
+  equal('build output appends stdout lines unchanged', log[#log - 2], 'compiling main.go')
+  equal('build output marks stderr lines', log[#log - 1], '[stderr] main.go:3: undefined: missing')
+  equal('build output marks system lines', log[#log], '[system] build finished')
   check('clipboard capability is announced', config.capabilities.experimental.copyToClipboard == true)
   equal('unset options are omitted from init_options', config.init_options.goSdkRoot, nil)
 

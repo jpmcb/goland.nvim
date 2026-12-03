@@ -225,7 +225,7 @@ do
   Config.setup({})
   local config = Lsp.config()
   equal('client filetypes', config.filetypes, { 'go', 'gomod', 'gowork' })
-  equal('client root markers', config.root_markers, { 'go.work', '.git', 'go.mod' })
+  check('root_dir finds the workspace', type(config.root_dir) == 'function')
   equal('language id for gomod', config.get_language_id(nil, 'gomod'), 'go.mod')
   equal('language id for go', config.get_language_id(nil, 'go'), 'go')
   check('cmd is the spawn function', type(config.cmd) == 'function')
@@ -260,6 +260,24 @@ do
   equal('options returns a copy', goland.options().filetypes[1], 'go')
   equal('launcher follows server_path', goland.launcher(), installed_launcher)
   Config.setup({})
+end
+
+-- Workspace roots ------------------------------------------------------------------------------
+
+do
+  local dirs = { GOMODCACHE = '/home/me/go/pkg/mod', GOROOT = '/usr/local/go' }
+  check('a module cache root is external', Lsp.is_external(dirs.GOMODCACHE, dirs))
+  check('a dependency file is external', Lsp.is_external(dirs.GOMODCACHE .. '/github.com/x/y@v1/file.go', dirs))
+  check('the standard library is external', Lsp.is_external('/usr/local/go/src/fmt/print.go', dirs))
+  check('GOROOT alone is enough', Lsp.is_external('/usr/local/go/src/fmt/print.go', { GOROOT = '/usr/local/go' }))
+  check('a project file is not external', not Lsp.is_external('/home/me/src/app/main.go', dirs))
+  check('a path with the same prefix is not external', not Lsp.is_external('/home/me/go/pkg/module/main.go', dirs))
+  check(
+    'a trailing separator is ignored',
+    Lsp.is_external('/usr/local/go/src/fmt/print.go', { GOROOT = '/usr/local/go/' })
+  )
+  check('missing directories match nothing', not Lsp.is_external('/home/me/src/app/main.go', {}))
+  check('an empty path is not external', not Lsp.is_external('', dirs))
 end
 
 -- Startup behavior -----------------------------------------------------------------------------

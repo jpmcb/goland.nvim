@@ -401,6 +401,65 @@ do
   end
 end
 
+-- Workspace membership -------------------------------------------------------------------------
+
+do
+  check('a listed module is in the workspace', not Lsp.workspace_mismatch('/src/naja', { '/src/naja', '/src/gpflag' }))
+  check('an unlisted module is outside the workspace', Lsp.workspace_mismatch('/src/main', { '/src/flag-precedence' }))
+  check('workspace comparisons ignore a trailing slash', not Lsp.workspace_mismatch('/src/naja/', { '/src/naja' }))
+
+  local module = vim.fs.joinpath(sandbox, 'workspace-membership')
+  write(vim.fs.joinpath(module, 'go.mod'), 'module example.com/membership\n')
+  local buf = vim.fn.bufadd(write(vim.fs.joinpath(module, 'main.go'), 'package main\n'))
+  vim.fn.bufload(buf)
+  vim.bo[buf].filetype = 'go'
+
+  local original_system = vim.system
+  local original_notify = vim.notify
+  local messages = {}
+  vim.notify = function(message, level)
+    messages[#messages + 1] = { message, level }
+  end
+  vim.system = function(cmd, _, callback)
+    local result
+    if cmd[2] == 'env' then
+      result = {
+        code = 0,
+        stdout = vim.json.encode({ GOWORK = '/workspace/go.work', GOMOD = vim.fs.joinpath(module, 'go.mod') }),
+      }
+    elseif cmd[2] == 'list' then
+      result = { code = 0, stdout = '/workspace/other\n' }
+    else
+      result = { code = 1, stdout = '' }
+    end
+    vim.schedule(function()
+      callback(result)
+    end)
+    return {}
+  end
+
+  Lsp.check_workspace(buf)
+  vim.wait(1000, function()
+    return #messages > 0
+  end)
+  equal('a module outside the workspace warns', #messages, 1)
+  equal('the workspace warning is a warning', messages[1] and messages[1][2], vim.log.levels.WARN)
+  check(
+    'the workspace warning names the workspace',
+    messages[1] and messages[1][1]:find('/workspace/go.work', 1, true) ~= nil
+  )
+
+  Lsp.check_workspace(buf)
+  vim.wait(100, function()
+    return false
+  end)
+  equal('a workspace mismatch warns once', #messages, 1)
+
+  vim.system = original_system
+  vim.notify = original_notify
+  pcall(vim.api.nvim_buf_delete, buf, { force = true })
+end
+
 -- Startup behavior -----------------------------------------------------------------------------
 
 do

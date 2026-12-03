@@ -196,6 +196,9 @@ The region and data sharing options reach the server as the `INTELLIJ_REGION` an
 - `:checkhealth vim.lsp` shows whether the `goland` client attached, and where the LSP log
   is when it did not start.
 - `:GolandLog` shows why a project import failed.
+- If a checkout is not listed in the active `go.work`, the plugin warns that the server will
+  index the workspace's other modules instead. Update the workspace, or start Neovim with
+  `GOWORK=off` for a standalone checkout.
 - The server keeps its index under `~/Library/Caches/JetBrains` on macOS and
   `~/.cache/JetBrains` on Linux.
 

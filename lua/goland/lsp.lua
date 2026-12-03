@@ -229,6 +229,81 @@ function M.is_external(path, dirs)
   return false
 end
 
+--- Whether `module_dir` is missing from the modules `go list -m` reported.
+---@param module_dir string
+---@param listed string[]
+---@return boolean
+function M.workspace_mismatch(module_dir, listed)
+  local normalized = vim.fs.normalize(module_dir):gsub('/+$', '')
+  for _, dir in ipairs(listed) do
+    if type(dir) == 'string' and dir ~= '' and vim.fs.normalize(dir):gsub('/+$', '') == normalized then return false end
+  end
+  return true
+end
+
+--- Modules whose workspace membership was already checked this session.
+---@type table<string, boolean>
+local workspace_checked = {}
+
+--- Workspace/module pairs already warned about this session.
+---@type table<string, boolean>
+local workspace_warned = {}
+
+---@param path string
+---@return string
+local function short_path(path)
+  return vim.fn.fnamemodify(path, ':~')
+end
+
+--- Warns when the buffer's module is not one of the modules in the active Go workspace.
+---
+--- The server roots at a `go.work` and imports the modules listed there. A second checkout of
+--- the same module path, such as another git worktree, is not in that list and is silently left
+--- unindexed, which looks like unresolved symbols in otherwise valid code.
+---@param bufnr integer
+function M.check_workspace(bufnr)
+  local module_dir = vim.fs.root(bufnr, { 'go.mod' })
+  if not module_dir or workspace_checked[module_dir] then return end
+  workspace_checked[module_dir] = true
+
+  pcall(vim.system, { 'go', 'env', '-json', 'GOWORK', 'GOMOD' }, { cwd = module_dir, text = true }, function(result)
+    vim.schedule(function()
+      if result.code ~= 0 or not result.stdout or result.stdout == '' then return end
+      local ok, env = pcall(vim.json.decode, result.stdout)
+      if not ok or type(env) ~= 'table' then return end
+
+      local gowork, gomod = env.GOWORK, env.GOMOD
+      if type(gowork) ~= 'string' or gowork == '' or gowork == 'off' then return end
+      if type(gomod) ~= 'string' or gomod == '' or gomod == '/dev/null' or gomod == 'NUL' then return end
+
+      local current = vim.fs.dirname(vim.fs.normalize(gomod))
+      pcall(
+        vim.system,
+        { 'go', 'list', '-m', '-f', '{{.Dir}}' },
+        { cwd = current, text = true },
+        function(listed_result)
+          vim.schedule(function()
+            if listed_result.code ~= 0 or not listed_result.stdout then return end
+            local listed = vim.split(listed_result.stdout, '\n', { trimempty = true })
+            if not M.workspace_mismatch(current, listed) then return end
+
+            local key = gowork .. '\0' .. current
+            if workspace_warned[key] then return end
+            workspace_warned[key] = true
+            Util.notify(
+              ('this module (%s) is not in the Go workspace %s. The server will index those workspace modules instead: update the workspace or set GOWORK=off.'):format(
+                short_path(current),
+                short_path(gowork)
+              ),
+              vim.log.levels.WARN
+            )
+          end)
+        end
+      )
+    end)
+  end)
+end
+
 --- The root of a `goland` client already running, preferring the one attached to the alternate
 --- buffer and otherwise the newest one.
 ---@return string?
@@ -300,7 +375,9 @@ function M.root_dir(bufnr, on_dir)
       local root = running_root() or open_project_root(dirs, markers)
       if root then return on_dir(root) end
     end
-    on_dir(vim.fs.root(bufnr, markers))
+    local root = vim.fs.root(bufnr, markers)
+    if root then M.check_workspace(bufnr) end
+    on_dir(root)
   end)
 end
 

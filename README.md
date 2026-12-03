@@ -105,6 +105,8 @@ opts = {
 ```
 
 `lsp` takes any `vim.lsp.config()` field, such as `on_attach`, `capabilities` or `settings`.
+The plugin's own `before_init` and `on_exit` run before yours. `lsp.cmd` is not supported; use
+`server_path` instead.
 
 ## Commands
 

@@ -121,6 +121,189 @@ local function spawn(dispatchers, config)
   end)
 end
 
+--- The markers that find a project root when the file is not part of a dependency.
+local DEFAULT_ROOT_MARKERS = { 'go.work', '.git', 'go.mod' }
+
+---@class Goland.GoDirs
+---@field GOMODCACHE? string
+---@field GOROOT? string
+
+--- The module cache and Go installation, used to tell dependency files from project files.
+---@type Goland.GoDirs?
+local go_dirs = nil
+
+--- Callbacks waiting for the first `go env` lookup.
+---@type fun(dirs: Goland.GoDirs)[]
+local go_dirs_waiting = {}
+
+local go_dirs_pending = false
+
+--- The locations `go env` would report when it cannot be run.
+---@return Goland.GoDirs
+local function fallback_go_dirs()
+  local dirs = {}
+  local gopath = vim.env.GOPATH
+  if not gopath or gopath == '' then gopath = vim.env.HOME and vim.fs.joinpath(vim.env.HOME, 'go') or '' end
+  -- GOPATH may be a list; the module cache lives under its first entry.
+  local separator = vim.fn.has('win32') == 1 and ';' or ':'
+  local first = vim.split(gopath, separator, { plain = true })[1]
+  if first and first ~= '' then dirs.GOMODCACHE = vim.fs.joinpath(first, 'pkg', 'mod') end
+  if vim.env.GOROOT and vim.env.GOROOT ~= '' then dirs.GOROOT = vim.env.GOROOT end
+  return dirs
+end
+
+--- The configured SDK replaces the GOROOT of the `go` on PATH, because that is what the server
+--- analyzes with.
+---@param dirs Goland.GoDirs
+---@return Goland.GoDirs
+local function with_configured_goroot(dirs)
+  local goroot = Config.get().goroot
+  if not goroot then return dirs end
+  return { GOMODCACHE = dirs.GOMODCACHE, GOROOT = goroot }
+end
+
+---@param dirs Goland.GoDirs
+local function finish_go_dirs(dirs)
+  go_dirs = dirs
+  go_dirs_pending = false
+  local waiting = go_dirs_waiting
+  go_dirs_waiting = {}
+  for _, callback in ipairs(waiting) do
+    callback(dirs)
+  end
+end
+
+--- Resolves the Go directories once, off the main loop, then hands them to `callback`.
+---@param callback fun(dirs: Goland.GoDirs)
+local function when_go_dirs(callback)
+  if go_dirs then return callback(go_dirs) end
+  go_dirs_waiting[#go_dirs_waiting + 1] = callback
+  if go_dirs_pending then return end
+  go_dirs_pending = true
+
+  local fallback = fallback_go_dirs()
+  local started = pcall(vim.system, { 'go', 'env', '-json', 'GOMODCACHE', 'GOROOT' }, { text = true }, function(result)
+    vim.schedule(function()
+      local dirs = vim.deepcopy(fallback)
+      if result.code == 0 and result.stdout and result.stdout ~= '' then
+        local ok, decoded = pcall(vim.json.decode, result.stdout)
+        if ok and type(decoded) == 'table' then
+          if type(decoded.GOMODCACHE) == 'string' and decoded.GOMODCACHE ~= '' then
+            dirs.GOMODCACHE = decoded.GOMODCACHE
+          end
+          if type(decoded.GOROOT) == 'string' and decoded.GOROOT ~= '' then dirs.GOROOT = decoded.GOROOT end
+        end
+      end
+      finish_go_dirs(dirs)
+    end)
+  end)
+  if not started then vim.schedule(function()
+    finish_go_dirs(fallback)
+  end) end
+end
+
+---@param dir string
+---@param path string
+---@return boolean
+local function is_under(dir, path)
+  dir = vim.fs.normalize(dir):gsub('/+$', '')
+  local prefix = path:sub(1, #dir + 1)
+  return path == dir or prefix == dir .. '/'
+end
+
+--- Whether `path` belongs to the module cache or the Go installation rather than a project.
+---
+--- Both are full of `go.mod` files, so the normal root markers would turn each dependency into a
+--- workspace of its own.
+---@param path string
+---@param dirs? Goland.GoDirs
+---@return boolean
+function M.is_external(path, dirs)
+  if type(path) ~= 'string' or path == '' then return false end
+  dirs = dirs or with_configured_goroot(go_dirs or fallback_go_dirs())
+  path = vim.fs.normalize(path)
+  for _, key in ipairs({ 'GOMODCACHE', 'GOROOT' }) do
+    local dir = dirs[key]
+    if type(dir) == 'string' and dir ~= '' and is_under(dir, path) then return true end
+  end
+  return false
+end
+
+--- The root of a `goland` client already running, preferring the one attached to the alternate
+--- buffer and otherwise the newest one.
+---@return string?
+local function running_root()
+  local clients = vim.lsp.get_clients({ name = M.client_name })
+  if #clients == 0 then return nil end
+
+  local alternate = vim.fn.bufnr('#')
+  local newest = nil
+  for _, client in ipairs(clients) do
+    if client.root_dir then
+      if alternate > 0 and client.attached_buffers[alternate] then return client.root_dir end
+      if not newest or client.id > newest.id then newest = client end
+    end
+  end
+  return newest and newest.root_dir
+end
+
+--- The root of a loaded buffer that is a project, preferring the alternate buffer and then the
+--- most recently used one.
+---@param dirs Goland.GoDirs
+---@param markers table
+---@return string?
+local function open_project_root(dirs, markers)
+  local filetypes = Config.get().filetypes
+  local checked = {}
+
+  ---@param bufnr integer
+  ---@return string?
+  local function root_of(bufnr)
+    if checked[bufnr] then return nil end
+    checked[bufnr] = true
+    if not vim.api.nvim_buf_is_loaded(bufnr) then return nil end
+    local name = vim.api.nvim_buf_get_name(bufnr)
+    if name == '' or M.is_external(name, dirs) then return nil end
+    if not vim.tbl_contains(filetypes, vim.bo[bufnr].filetype) then return nil end
+    return vim.fs.root(bufnr, markers)
+  end
+
+  local alternate = vim.fn.bufnr('#')
+  local root = alternate > 0 and root_of(alternate) or nil
+  if root then return root end
+
+  local candidates = {}
+  for _, info in ipairs(vim.fn.getbufinfo({ bufloaded = 1 })) do
+    root = root_of(info.bufnr)
+    if root then candidates[#candidates + 1] = { root = root, lastused = info.lastused or 0 } end
+  end
+  table.sort(candidates, function(a, b)
+    return a.lastused > b.lastused
+  end)
+  return candidates[1] and candidates[1].root
+end
+
+--- Finds the workspace root, reusing the running server for files outside any project.
+---
+--- `gd` into a dependency or the standard library opens a buffer under the module cache or
+--- `GOROOT`, where a `go.mod` would make Neovim start a second server just for that module. A
+--- restart has no client yet, so that case falls back to the root of an open project buffer.
+---@param bufnr integer
+---@param on_dir fun(root_dir?: string)
+function M.root_dir(bufnr, on_dir)
+  if not vim.api.nvim_buf_is_valid(bufnr) then return on_dir(nil) end
+  local name = vim.api.nvim_buf_get_name(bufnr)
+  when_go_dirs(function(resolved)
+    local dirs = with_configured_goroot(resolved)
+    local markers = Config.get().lsp.root_markers or DEFAULT_ROOT_MARKERS
+    if M.is_external(name, dirs) then
+      local root = running_root() or open_project_root(dirs, markers)
+      if root then return on_dir(root) end
+    end
+    on_dir(vim.fs.root(bufnr, markers))
+  end)
+end
+
 --- Names the workspace for the router.
 ---
 --- The product suffix keeps it apart from another JetBrains server (Java, Kotlin) that serves the
@@ -194,8 +377,9 @@ function M.config()
     cmd = spawn,
     filetypes = options.filetypes,
     -- The server imports every module under the root, so the root is the checkout rather than
-    -- the nearest go.mod, as a folder opened in VS Code would be.
-    root_markers = { 'go.work', '.git', 'go.mod' },
+    -- the nearest go.mod, as a folder opened in VS Code would be. Files in the module cache or
+    -- GOROOT reuse the running server instead of starting one for the dependency.
+    root_dir = M.root_dir,
     get_language_id = function(_, filetype)
       return LANGUAGE_IDS[filetype] or filetype
     end,

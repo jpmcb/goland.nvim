@@ -389,7 +389,38 @@ function M.config()
     handlers = handlers,
     on_exit = on_exit,
   }
-  return vim.tbl_deep_extend('force', config, options.lsp)
+
+  local merged = vim.tbl_deep_extend('force', config, options.lsp)
+
+  -- Functions replace instead of composing in `tbl_deep_extend`, so chain the callbacks the
+  -- plugin depends on. A user callback must not lose the workspace id or the expiry message.
+  local user_before_init = options.lsp.before_init
+  if type(user_before_init) == 'function' then
+    merged.before_init = function(params, client_config)
+      before_init(params, client_config)
+      user_before_init(params, client_config)
+    end
+  end
+
+  local user_on_exit = options.lsp.on_exit
+  if type(user_on_exit) == 'function' then
+    merged.on_exit = function(code, signal, client_id)
+      on_exit(code)
+      user_on_exit(code, signal, client_id)
+    end
+  elseif type(user_on_exit) == 'table' and vim.islist(user_on_exit) then
+    merged.on_exit = vim.list_extend({ on_exit }, user_on_exit)
+  end
+
+  local user_get_language_id = options.lsp.get_language_id
+  if type(user_get_language_id) == 'function' then
+    merged.get_language_id = function(bufnr, filetype)
+      -- The server's ids for module files replace Neovim's filetypes, a user mapping keeps the rest.
+      return LANGUAGE_IDS[filetype] or user_get_language_id(bufnr, filetype) or filetype
+    end
+  end
+
+  return merged
 end
 
 --- Tracks whether this module enabled the config.

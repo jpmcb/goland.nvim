@@ -89,6 +89,9 @@ do
   fails('lsp must be a table', function()
     Config.setup({ lsp = 'nope' })
   end, 'lsp')
+  fails('lsp.cmd is rejected', function()
+    Config.setup({ lsp = { cmd = { 'goland' } } })
+  end, 'server_path')
   equal('a failed setup keeps the previous options', Config.get().filetypes, { 'go' })
 end
 
@@ -253,6 +256,53 @@ do
   equal('build flags reach the server', config.init_options.goBuildTarget.buildFlags, { '-tags=integration' })
   check('user capabilities are merged', config.capabilities.experimental.copyToClipboard == true)
   check('user capabilities are kept', config.capabilities.experimental.other == true)
+
+  local before_init_calls = 0
+  local before_init_params
+  local on_exit_code
+  Config.setup({
+    lsp = {
+      before_init = function(params)
+        before_init_calls = before_init_calls + 1
+        before_init_params = params
+      end,
+      on_exit = function(code)
+        on_exit_code = code
+      end,
+    },
+  })
+  config = Lsp.config()
+  local params = {}
+  config.before_init(params, { root_dir = '/tmp/project/' })
+  equal('a user before_init runs once', before_init_calls, 1)
+  check('a user before_init sees the same params', before_init_params == params)
+  equal(
+    'a user before_init keeps the workspace id',
+    params.initializationOptions.workspaceId,
+    '/tmp/project#goland-server'
+  )
+
+  local notifications = {}
+  local original_notify = vim.notify
+  vim.notify = function(message, level)
+    notifications[#notifications + 1] = { message, level }
+  end
+  config.on_exit(7)
+  vim.wait(1000, function()
+    return #notifications > 0
+  end)
+  vim.notify = original_notify
+  equal('a user on_exit runs', on_exit_code, 7)
+  check('the plugin on_exit still warns', #notifications == 1 and notifications[1][2] == vim.log.levels.ERROR)
+
+  Config.setup({ lsp = {
+    get_language_id = function(_, filetype)
+      return 'user-' .. filetype
+    end,
+  } })
+  config = Lsp.config()
+  equal('a user language id is used for go', config.get_language_id(nil, 'go'), 'user-go')
+  equal('the plugin language id for gomod is kept', config.get_language_id(nil, 'gomod'), 'go.mod')
 
   Config.setup({ server_path = installed_dir })
   local copy = goland.options()

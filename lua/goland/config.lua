@@ -17,7 +17,7 @@ M.data_sharing = { 'full', 'anonymous', 'none' }
 ---@field build_tags? string e.g. `'integration,linux'`
 ---@field build_flags? string[] e.g. `{ '-tags=integration' }`; only `-tags` is read
 ---@field filetypes string[] buffers the server attaches to
----@field lsp table<string, any> merged over the generated `vim.lsp.config`
+---@field lsp table<string, any> merged over the generated `vim.lsp.config`; `cmd` is rejected
 
 --- A fresh copy of the defaults, so nested tables are never shared between setups.
 ---@return Goland.Config
@@ -71,6 +71,7 @@ local function validate(opts)
   end
   if not is_list_of_strings(opts.filetypes) then fail('filetypes must be a list of strings') end
   if type(opts.lsp) ~= 'table' then fail('lsp must be a table') end
+  if opts.lsp.cmd ~= nil then fail('lsp.cmd is not supported; use server_path instead') end
 end
 
 --- Merges `opts` over the defaults and validates the result.

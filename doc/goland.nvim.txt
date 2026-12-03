@@ -113,6 +113,9 @@ Every option with its default:
       build_flags = nil,
       filetypes = { "go", "gomod", "gowork" },
 
+      -- warn when a module is not in the active go.work
+      workspace_check = true,
+
       -- merged over the generated vim.lsp.config
       lsp = {},
     })
@@ -251,7 +254,8 @@ EULA acceptance         `stdpath("state")/goland/eula-accepted`    ~/.local/stat
 - `:GolandLog` shows why a project import failed.
 - If a checkout is not listed in the active `go.work`, the plugin warns that
   the server will index the workspace's other modules instead. Update the
-  workspace, or start Neovim with `GOWORK=off` for a standalone checkout.
+  workspace, or start Neovim with `GOWORK=off` for a standalone checkout. Set
+  `workspace_check = false` to silence it.
 - The server keeps its index under `~/Library/Caches/JetBrains` on macOS and
   `~/.cache/JetBrains` on Linux.
 

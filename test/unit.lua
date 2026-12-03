@@ -64,6 +64,7 @@ do
   local defaults = Config.defaults()
   equal('default data sharing is off', defaults.data_sharing, 'none')
   equal('default filetypes', defaults.filetypes, { 'go', 'gomod', 'gowork' })
+  equal('default workspace check', defaults.workspace_check, true)
   equal('default auto install', defaults.auto_install, false)
 
   local merged = Config.setup({
@@ -89,6 +90,9 @@ do
   fails('lsp must be a table', function()
     Config.setup({ lsp = 'nope' })
   end, 'lsp')
+  fails('workspace_check must be a boolean', function()
+    Config.setup({ workspace_check = 'yes' })
+  end, 'workspace_check')
   fails('lsp.cmd is rejected', function()
     Config.setup({ lsp = { cmd = { 'goland' } } })
   end, 'server_path')
@@ -408,56 +412,134 @@ do
   check('an unlisted module is outside the workspace', Lsp.workspace_mismatch('/src/main', { '/src/flag-precedence' }))
   check('workspace comparisons ignore a trailing slash', not Lsp.workspace_mismatch('/src/naja/', { '/src/naja' }))
 
-  local module = vim.fs.joinpath(sandbox, 'workspace-membership')
-  write(vim.fs.joinpath(module, 'go.mod'), 'module example.com/membership\n')
-  local buf = vim.fn.bufadd(write(vim.fs.joinpath(module, 'main.go'), 'package main\n'))
-  vim.fn.bufload(buf)
-  vim.bo[buf].filetype = 'go'
-
   local original_system = vim.system
   local original_notify = vim.notify
-  local messages = {}
-  vim.notify = function(message, level)
-    messages[#messages + 1] = { message, level }
-  end
-  vim.system = function(cmd, _, callback)
-    local result
-    if cmd[2] == 'env' then
-      result = {
-        code = 0,
-        stdout = vim.json.encode({ GOWORK = '/workspace/go.work', GOMOD = vim.fs.joinpath(module, 'go.mod') }),
-      }
-    elseif cmd[2] == 'list' then
-      result = { code = 0, stdout = '/workspace/other\n' }
-    else
-      result = { code = 1, stdout = '' }
-    end
-    vim.schedule(function()
-      callback(result)
-    end)
-    return {}
+  local buffers = {}
+
+  ---@param name string
+  ---@return string module
+  ---@return integer buf
+  local function module_buffer(name)
+    local module = vim.fs.joinpath(sandbox, name)
+    write(vim.fs.joinpath(module, 'go.mod'), 'module example.com/' .. name .. '\n')
+    local buf = vim.fn.bufadd(write(vim.fs.joinpath(module, 'main.go'), 'package main\n'))
+    vim.fn.bufload(buf)
+    vim.bo[buf].filetype = 'go'
+    buffers[#buffers + 1] = buf
+    return module, buf
   end
 
-  Lsp.check_workspace(buf)
-  vim.wait(1000, function()
-    return #messages > 0
-  end)
+  ---@param gowork string
+  ---@param gomod string
+  ---@return table
+  local function env_ok(gowork, gomod)
+    return { code = 0, stdout = vim.json.encode({ GOWORK = gowork, GOMOD = gomod }) }
+  end
+
+  ---@param dirs string[]
+  ---@return table
+  local function list_ok(dirs)
+    return { code = 0, stdout = table.concat(dirs, '\n') .. '\n' }
+  end
+
+  ---@param buf integer
+  ---@param env table
+  ---@param listed table
+  ---@return table[]
+  local function run_check(buf, env, listed)
+    local messages = {}
+    vim.notify = function(message, level)
+      messages[#messages + 1] = { message, level }
+    end
+    vim.system = function(cmd, _, callback)
+      callback(cmd[2] == 'env' and env or listed)
+      return {}
+    end
+    Lsp.check_workspace(buf)
+    vim.wait(100, function()
+      return false
+    end)
+    return messages
+  end
+
+  local warning_module, warning_buf = module_buffer('workspace-warning')
+  local warning_env = env_ok('/workspace/go.work', vim.fs.joinpath(warning_module, 'go.mod'))
+  local warning_list = list_ok({ '/workspace/other' })
+  local messages = run_check(warning_buf, warning_env, warning_list)
   equal('a module outside the workspace warns', #messages, 1)
   equal('the workspace warning is a warning', messages[1] and messages[1][2], vim.log.levels.WARN)
   check(
     'the workspace warning names the workspace',
     messages[1] and messages[1][1]:find('/workspace/go.work', 1, true) ~= nil
   )
+  equal('a workspace mismatch warns once', #run_check(warning_buf, warning_env, warning_list), 0)
 
-  Lsp.check_workspace(buf)
-  vim.wait(100, function()
-    return false
-  end)
-  equal('a workspace mismatch warns once', #messages, 1)
+  local member_module, member_buf = module_buffer('workspace-member')
+  equal(
+    'a listed module does not warn',
+    #run_check(
+      member_buf,
+      env_ok('/workspace/go.work', vim.fs.joinpath(member_module, 'go.mod')),
+      list_ok({
+        member_module,
+        '/workspace/other',
+      })
+    ),
+    0
+  )
+
+  local symlink_module, symlink_buf = module_buffer('workspace-symlink')
+  local linked = vim.fs.joinpath(sandbox, 'workspace-link')
+  check('a symlink was created for the workspace test', vim.uv.fs_symlink(symlink_module, linked) ~= nil)
+  equal(
+    'a symlinked workspace member does not warn',
+    #run_check(
+      symlink_buf,
+      env_ok('/workspace/go.work', vim.fs.joinpath(symlink_module, 'go.mod')),
+      list_ok({ linked })
+    ),
+    0
+  )
+
+  local off_module, off_buf = module_buffer('workspace-off')
+  equal(
+    'GOWORK=off does not warn',
+    #run_check(off_buf, env_ok('off', vim.fs.joinpath(off_module, 'go.mod')), list_ok({ '/workspace/other' })),
+    0
+  )
+
+  local _, failed_buf = module_buffer('workspace-env-failed')
+  equal('a go env failure does not warn', #run_check(failed_buf, { code = 1, stdout = '' }, list_ok({})), 0)
+
+  local list_failed_module, list_failed_buf = module_buffer('workspace-list-failed')
+  equal(
+    'a go list failure does not warn',
+    #run_check(
+      list_failed_buf,
+      env_ok('/workspace/go.work', vim.fs.joinpath(list_failed_module, 'go.mod')),
+      { code = 1, stdout = '' }
+    ),
+    0
+  )
+
+  Config.setup({ workspace_check = false })
+  local disabled_module, disabled_buf = module_buffer('workspace-disabled')
+  equal(
+    'workspace_check=false does not warn',
+    #run_check(
+      disabled_buf,
+      env_ok('/workspace/go.work', vim.fs.joinpath(disabled_module, 'go.mod')),
+      list_ok({ '/workspace/other' })
+    ),
+    0
+  )
+  Config.setup({})
 
   vim.system = original_system
   vim.notify = original_notify
-  pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  for _, buf in ipairs(buffers) do
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  end
 end
 
 -- Startup behavior -----------------------------------------------------------------------------

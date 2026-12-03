@@ -229,14 +229,23 @@ function M.is_external(path, dirs)
   return false
 end
 
+---@param path string
+---@return string
+local function real_path(path)
+  local resolved = vim.uv.fs_realpath(path)
+  return vim.fs.normalize(resolved or path):gsub('/+$', '')
+end
+
 --- Whether `module_dir` is missing from the modules `go list -m` reported.
+---
+--- `go env GOMOD` reports the real path, while an absolute `use` line may go through a symlink.
 ---@param module_dir string
 ---@param listed string[]
 ---@return boolean
 function M.workspace_mismatch(module_dir, listed)
-  local normalized = vim.fs.normalize(module_dir):gsub('/+$', '')
+  local normalized = real_path(module_dir)
   for _, dir in ipairs(listed) do
-    if type(dir) == 'string' and dir ~= '' and vim.fs.normalize(dir):gsub('/+$', '') == normalized then return false end
+    if type(dir) == 'string' and dir ~= '' and real_path(dir) == normalized then return false end
   end
   return true
 end
@@ -262,6 +271,7 @@ end
 --- unindexed, which looks like unresolved symbols in otherwise valid code.
 ---@param bufnr integer
 function M.check_workspace(bufnr)
+  if not Config.get().workspace_check then return end
   local module_dir = vim.fs.root(bufnr, { 'go.mod' })
   if not module_dir or workspace_checked[module_dir] then return end
   workspace_checked[module_dir] = true

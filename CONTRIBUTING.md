@@ -92,6 +92,8 @@ In general, the following should _NEVER_ change:
   an option, environment variable, install step, or fallback that accepts it automatically
   as the user must accept EULA terms to run the server.
 - No redistribution: do not vendor the public Goland server, `.vsix`, `EULA.txt`, JBR, or archives.
+- Generally, functionality with how opening buffers, different project dir roots, how stdlib is treat, etc.
+  follows nvim-lspconfig's gopls configurations and behaviors.
 
 # Tests
 

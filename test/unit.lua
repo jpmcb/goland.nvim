@@ -278,6 +278,77 @@ do
   )
   check('missing directories match nothing', not Lsp.is_external('/home/me/src/app/main.go', {}))
   check('an empty path is not external', not Lsp.is_external('', dirs))
+
+  local project_path = vim.fs.joinpath(sandbox, 'project')
+  vim.fn.mkdir(vim.fs.joinpath(project_path, '.git'), 'p')
+  write(vim.fs.joinpath(project_path, 'main.go'), 'package main\n')
+  local project = vim.fs.normalize(vim.fn.resolve(project_path))
+
+  local sdk_path = vim.fs.joinpath(sandbox, 'sdk')
+  write(vim.fs.joinpath(sdk_path, 'src', 'go.mod'), 'module std\n')
+  local sdk = vim.fs.normalize(vim.fn.resolve(sdk_path))
+  local sdk_src = vim.fs.joinpath(sdk, 'src')
+  local dependency = write(vim.fs.joinpath(sdk_src, 'fmt', 'print.go'), 'package fmt\n')
+
+  ---@param path string
+  ---@return integer
+  local function go_buffer(path)
+    local buf = vim.fn.bufadd(path)
+    vim.fn.bufload(buf)
+    vim.bo[buf].filetype = 'go'
+    return buf
+  end
+
+  ---@param bufnr integer
+  ---@return string?
+  local function resolve_root(bufnr)
+    local done, root = false, nil
+    Lsp.root_dir(bufnr, function(value)
+      root = value
+      done = true
+    end)
+    vim.wait(5000, function()
+      return done
+    end)
+    return root
+  end
+
+  local main_buf = go_buffer(vim.fs.joinpath(project, 'main.go'))
+  local dependency_buf = go_buffer(dependency)
+  vim.api.nvim_set_current_buf(main_buf)
+  vim.api.nvim_set_current_buf(dependency_buf)
+
+  local original_get_clients = vim.lsp.get_clients
+  vim.lsp.get_clients = function()
+    return {}
+  end
+  Config.setup({})
+  equal('an unconfigured SDK path keeps its own root', resolve_root(dependency_buf), vim.fs.normalize(sdk_src))
+  Config.setup({ goroot = sdk })
+  equal(
+    'a configured goroot reuses the open project without a client',
+    resolve_root(dependency_buf),
+    vim.fs.normalize(project)
+  )
+  vim.lsp.get_clients = original_get_clients
+
+  local alternate_client = { id = 1, root_dir = '/client-alternate', attached_buffers = { [main_buf] = 'go' } }
+  local newest_client = { id = 9, root_dir = '/client-newest', attached_buffers = {} }
+  vim.lsp.get_clients = function()
+    return { alternate_client, newest_client }
+  end
+  equal('the alternate buffer client wins', resolve_root(dependency_buf), '/client-alternate')
+  local older_client = { id = 3, root_dir = '/client-older', attached_buffers = {} }
+  vim.lsp.get_clients = function()
+    return { newest_client, older_client }
+  end
+  equal('the newest client is the fallback', resolve_root(dependency_buf), '/client-newest')
+  vim.lsp.get_clients = original_get_clients
+
+  Config.setup({})
+  for _, buf in ipairs({ main_buf, dependency_buf }) do
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  end
 end
 
 -- Startup behavior -----------------------------------------------------------------------------

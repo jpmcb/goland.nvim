@@ -152,6 +152,16 @@ local function fallback_go_dirs()
   return dirs
 end
 
+--- The configured SDK replaces the GOROOT of the `go` on PATH, because that is what the server
+--- analyzes with.
+---@param dirs Goland.GoDirs
+---@return Goland.GoDirs
+local function with_configured_goroot(dirs)
+  local goroot = Config.get().goroot
+  if not goroot then return dirs end
+  return { GOMODCACHE = dirs.GOMODCACHE, GOROOT = goroot }
+end
+
 ---@param dirs Goland.GoDirs
 local function finish_go_dirs(dirs)
   go_dirs = dirs
@@ -196,9 +206,9 @@ end
 ---@param path string
 ---@return boolean
 local function is_under(dir, path)
-  dir = vim.fs.normalize(dir):gsub('[\\/]+$', '')
+  dir = vim.fs.normalize(dir):gsub('/+$', '')
   local prefix = path:sub(1, #dir + 1)
-  return path == dir or prefix == dir .. '/' or prefix == dir .. '\\'
+  return path == dir or prefix == dir .. '/'
 end
 
 --- Whether `path` belongs to the module cache or the Go installation rather than a project.
@@ -210,7 +220,7 @@ end
 ---@return boolean
 function M.is_external(path, dirs)
   if type(path) ~= 'string' or path == '' then return false end
-  dirs = dirs or go_dirs or fallback_go_dirs()
+  dirs = dirs or with_configured_goroot(go_dirs or fallback_go_dirs())
   path = vim.fs.normalize(path)
   for _, key in ipairs({ 'GOMODCACHE', 'GOROOT' }) do
     local dir = dirs[key]
@@ -237,21 +247,59 @@ local function running_root()
   return newest and newest.root_dir
 end
 
+--- The root of a loaded buffer that is a project, preferring the alternate buffer and then the
+--- most recently used one.
+---@param dirs Goland.GoDirs
+---@param markers table
+---@return string?
+local function open_project_root(dirs, markers)
+  local filetypes = Config.get().filetypes
+  local checked = {}
+
+  ---@param bufnr integer
+  ---@return string?
+  local function root_of(bufnr)
+    if checked[bufnr] then return nil end
+    checked[bufnr] = true
+    if not vim.api.nvim_buf_is_loaded(bufnr) then return nil end
+    local name = vim.api.nvim_buf_get_name(bufnr)
+    if name == '' or M.is_external(name, dirs) then return nil end
+    if not vim.tbl_contains(filetypes, vim.bo[bufnr].filetype) then return nil end
+    return vim.fs.root(bufnr, markers)
+  end
+
+  local alternate = vim.fn.bufnr('#')
+  local root = alternate > 0 and root_of(alternate) or nil
+  if root then return root end
+
+  local candidates = {}
+  for _, info in ipairs(vim.fn.getbufinfo({ bufloaded = 1 })) do
+    root = root_of(info.bufnr)
+    if root then candidates[#candidates + 1] = { root = root, lastused = info.lastused or 0 } end
+  end
+  table.sort(candidates, function(a, b)
+    return a.lastused > b.lastused
+  end)
+  return candidates[1] and candidates[1].root
+end
+
 --- Finds the workspace root, reusing the running server for files outside any project.
 ---
 --- `gd` into a dependency or the standard library opens a buffer under the module cache or
---- `GOROOT`, where a `go.mod` would make Neovim start a second server just for that module.
+--- `GOROOT`, where a `go.mod` would make Neovim start a second server just for that module. A
+--- restart has no client yet, so that case falls back to the root of an open project buffer.
 ---@param bufnr integer
 ---@param on_dir fun(root_dir?: string)
 function M.root_dir(bufnr, on_dir)
   if not vim.api.nvim_buf_is_valid(bufnr) then return on_dir(nil) end
   local name = vim.api.nvim_buf_get_name(bufnr)
-  when_go_dirs(function(dirs)
+  when_go_dirs(function(resolved)
+    local dirs = with_configured_goroot(resolved)
+    local markers = Config.get().lsp.root_markers or DEFAULT_ROOT_MARKERS
     if M.is_external(name, dirs) then
-      local root = running_root()
+      local root = running_root() or open_project_root(dirs, markers)
       if root then return on_dir(root) end
     end
-    local markers = Config.get().lsp.root_markers or DEFAULT_ROOT_MARKERS
     on_dir(vim.fs.root(bufnr, markers))
   end)
 end

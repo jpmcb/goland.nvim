@@ -95,8 +95,8 @@ require("goland").setup({
 The workspace root is the first of `go.work`, `.git` and `go.mod` found above the file. The
 server imports every Go module under that root, as it does for a folder opened in VS Code.
 Files under `GOMODCACHE` or `GOROOT` are not projects: jumping into a dependency or the
-standard library keeps the server of the project you came from instead of starting a second
-one. To root at the nearest module instead:
+standard library reuses the server of an open project, preferring the one you came from,
+instead of starting a second one. To root at the nearest module instead:
 
 ```lua
 opts = {
